@@ -2,60 +2,127 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Threshold: an endless score</title>
-<meta name="description" content="A generative film score. An infinite orchestral stream in the spirit of Danna, Glass and Zimmer, assembled from musical primitives and performed live in your browser.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0a1017">
+<title>Threshold · An endless score</title>
+<meta name="description" content="A live orchestral score written in your browser. Follow the melody, see the orchestra play and explore the musical choices as they happen.">
+<link rel="icon" href="mark.svg" type="image/svg+xml">
+<link rel="preload" as="font" type="font/woff2" href="fonts/newsreader.woff2" crossorigin>
+<link rel="preload" as="font" type="font/woff2" href="fonts/dm-sans.woff2" crossorigin>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<canvas id="viz"></canvas>
-<canvas id="marks"></canvas>
-<div id="layout">
+<svg aria-hidden="true" class="symbols" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="ic-play" viewBox="0 0 24 24"><path d="M6.6 4.3a1.3 1.3 0 0 1 2-1.1l13 7.7a1.28 1.28 0 0 1 0 2.2l-13 7.7a1.3 1.3 0 0 1-2-1.1Z" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="ic-pause" viewBox="0 0 24 24"><path d="M7.5 5v14m9-14v14" stroke-width="4.5" stroke-linecap="round"/></symbol>
+  <symbol id="ic-random" viewBox="0 0 24 24"><path d="M3 6h2c6 0 7 12 13 12h3m-3.5-3.5L21 18l-3.5 3.5M3 18h2c2.2 0 3.7-1.5 5.1-3.5M14 9c1.4-2 2.4-3 4-3h3m-3.5-3.5L21 6l-3.5 3.5"/></symbol>
+  <symbol id="ic-link" viewBox="0 0 24 24"><path d="m10 8 3.75-3.75a4.3 4.3 0 1 1 6 6L16 14M8 10l-3.75 3.75a4.3 4.3 0 1 0 6 6L14 16m-6 0 8-8"/></symbol>
+  <symbol id="ic-check" viewBox="0 0 24 24"><path d="m4 13 5 5L20 6"/></symbol>
+  <symbol id="ic-sound" viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3Zm13-1a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/></symbol>
+  <symbol id="ic-mute" viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3Zm13 1 5 5m0-5-5 5"/></symbol>
+  <symbol id="ic-focus" viewBox="0 0 24 24"><path d="M3 9V4h5m8 0h5v5m0 6v5h-5m-8 0H3v-5"/></symbol>
+  <symbol id="ic-back" viewBox="0 0 24 24"><path d="M8 4v5H3m18 0h-5V4m0 16v-5h5M3 15h5v5"/></symbol>
+  <symbol id="ic-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-9v.4"/></symbol>
+  <symbol id="ic-close" viewBox="0 0 24 24"><path d="m5 5 14 14M19 5 5 19"/></symbol>
+  <symbol id="ic-arrow" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+</svg>
 <main>
-  <header>
-    <h1>Threshold</h1>
-    <p class="sub">An endless score, composed by chance in real time and performed in your browser.</p>
-  </header>
-
-  <section id="stage">
-    <button id="play" aria-label="Play">
-      <svg viewBox="0 0 24 24" class="i-play"><path d="M8 5v14l11-7z"/></svg>
-      <svg viewBox="0 0 24 24" class="i-pause"><path d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg>
-    </button>
-    <div id="status">Press play to begin</div>
-    <div id="bar"><div id="fill"></div></div>
+  <section id="stage" aria-labelledby="title">
+    <canvas id="landscape" aria-hidden="true"></canvas>
+    <canvas id="constellation" aria-hidden="true"></canvas>
+    <div class="wrap hero">
+      <header>
+        <div class="mast">
+          <svg viewBox="0 0 44 40" class="brand" aria-hidden="true"><path d="M2 20v2m5-6v10m5-17v21m5-28v35m5-29v25m5-19v15m5-20v17m5-12v11m5-6v3"/></svg>
+          An endless score
+        </div>
+        <nav aria-label="Viewing options">
+          <button id="about"><svg><use href="#ic-info"/></svg><span>About</span></button>
+          <button id="focus" aria-pressed="false" title="Focus mode (F)"><svg><use href="#ic-focus"/></svg><span>Focus</span></button>
+        </nav>
+      </header>
+      <div class="headline">
+        <h1 id="title">Threshold</h1>
+        <p>An orchestra that composes as you listen.</p>
+      </div>
+      <div id="transport">
+        <button id="play" aria-label="Play score" title="Play or pause (Space)">
+          <svg class="i-play"><use href="#ic-play"/></svg><svg class="i-pause"><use href="#ic-pause"/></svg>
+        </button>
+        <div class="readout">
+          <div id="status" role="status">Play score</div>
+          <time id="clock">0:00</time>
+        </div>
+        <div class="divider"></div>
+        <button id="next" title="New stream (N)"><svg><use href="#ic-random"/></svg><span>New stream</span></button>
+        <button id="share"><svg><use href="#ic-link"/></svg><span>Copy link</span></button>
+        <div class="vol">
+          <button id="mute" title="Mute (M)" aria-label="Mute"><svg><use href="#ic-sound"/></svg></button>
+          <input aria-label="Volume" id="volume" type="range" min="0" max="1" step="0.01" value="0.82">
+        </div>
+      </div>
+      <div id="bar" role="progressbar" aria-label="Loading the opening" aria-valuemin="0" aria-valuemax="100"><div id="fill"></div></div>
+      <div id="message" role="status" hidden></div>
+    </div>
   </section>
-
-  <section id="now" hidden>
-    <div class="row"><span class="label">Piece</span><span id="piece">-</span></div>
-    <div class="row big"><span id="section">-</span><span id="secprog"></span></div>
-    <div class="row"><span class="label">Harmony</span><span id="chord">-</span><span id="roman"></span></div>
-    <div class="row"><span class="label">Energy</span><span class="meter"><span id="energy"></span></span></div>
-    <div class="row"><span class="label">Form</span><span id="form"></span></div>
-    <div id="orchestra"></div>
-  </section>
-
-  <section id="controls" hidden>
-    <label class="vol">Volume <input id="volume" type="range" min="0" max="1" step="0.01" value="0.85"></label>
-    <button id="next" class="ghost">New stream</button>
-    <button id="share" class="ghost">Copy link to this stream</button>
-  </section>
-
-  <footer>
-    <p>Nothing here is pre-composed. Each piece begins by planning its own arc, choosing where its climax will fall, and by building an eight-bar theme from a short motif. The theme is stated, taken apart in the sections that follow, and brought back by the full orchestra at the climax. Every phrase is assembled while you listen from small musical primitives: phrases that pair up as question and answer, a weighted chord graph over six modes with borrowed and chromatic colours, ostinato cells with Glass-style accent groupings, composed transitions between sections, and an arranger that brings voices in one at a time. The tempo breathes at the ends of phrases, held chords swell, and the orchestra accents the strong bars. Each of those choices is a weighted random pick, shown alongside the music at the moment you hear it.</p>
-    <p class="credits">Orchestral samples: <a href="https://versilian-studios.com/vsco-community/">VSCO 2 Community Edition</a> (CC0). Piano: <a href="https://freepats.zenvoid.org/Piano/acoustic-grand-piano.html">Salamander Grand Piano</a> by Alexander Holm (CC BY 3.0). Inspired by Mychael Danna, Philip Glass and Hans Zimmer.</p>
+  <div id="layout" class="wrap">
+    <section id="now" aria-label="Live score">
+      <div class="eyebrow piece-head">
+        <span id="piece">Piece 01</span><span class="line"></span><span id="secprog"></span>
+      </div>
+      <div class="piece-info">
+        <h2 id="section"></h2>
+        <div class="meta-music">
+          <span id="key"></span><span id="meter"></span><span id="tempo"></span>
+        </div>
+      </div>
+      <div id="form" aria-label="Form of the piece"></div>
+      <div class="part-title">
+        <span class="eyebrow">Orchestra</span>
+        <span class="current-harmony"><span id="chord"></span><span id="roman"></span></span>
+      </div>
+      <div id="ribbon">
+        <canvas id="viz" role="img" aria-label="Scrolling orchestral score. Each line shows when an instrument plays a note. Higher notes appear higher up."></canvas>
+        <div id="preview">Score preview</div>
+      </div>
+      <div id="orchestra" aria-label="Instruments in this phrase"></div>
+      <div class="dynamics">
+        <span class="eyebrow">Dynamics</span><div class="meter"><span id="energy"></span></div><em id="dynamic"></em>
+      </div>
+    </section>
+    <aside id="choices" aria-labelledby="choices-title">
+      <div class="ch-head"><h2 id="choices-title">Composer’s choices</h2><span id="count"></span></div>
+      <p class="intro" id="feedmode">Open a decision to see the alternatives.</p>
+      <div id="feed" tabindex="0" aria-label="Musical decisions, newest first"></div>
+      <button id="follow" hidden>Return to live choices</button>
+    </aside>
+  </div>
+  <footer class="wrap">
+    <button id="stream" title="Copy a link to this stream"><svg><use href="#ic-link"/></svg><span></span></button>
+    <button id="credits">How it works &amp; credits</button>
   </footer>
 </main>
-
-<aside id="choices" hidden>
-  <div class="ch-head"><span class="ch-title">The composer's choices</span><span id="count"></span></div>
-  <p class="ch-intro">Each card is a moment where the composer picked between options at random, weighted toward what suits the music at that point. Cards appear as the result becomes audible.</p>
-  <div id="feed"></div>
-  <div class="legend">
-    <span class="cat piece">Piece</span><span class="cat section">Form</span><span class="cat harmony">Harmony</span><span class="cat motif">Melody</span><span class="cat layer">Instruments</span><span class="cat pattern">Rhythm</span>
-  </div>
-</aside>
-</div>
+<dialog id="guide" aria-labelledby="about-title">
+  <button id="close" aria-label="Close"><svg><use href="#ic-close"/></svg></button>
+  <div class="eyebrow">An endless score</div>
+  <h2 id="about-title">About Threshold</h2>
+  <p>Listen for the opening idea. A few notes from a piano or a single section of the orchestra can grow into an eight-bar theme. A second voice may answer it, the harmony may turn, or the tune may come back in octaves at the climax.</p>
+  <p>Your browser plans the shape of each piece, then writes the parts a few phrases ahead. The lines on the score show pitch and duration. The bright line marks the sound you hear now.</p>
+  <p>Open a composer’s choice to see what else could have happened. The percentages show the weights of the original draw. Some ideas are tried several times before the composer picks the best fit.</p>
+  <p><b>Copy link</b> saves this stream’s starting point. <b>New stream</b> gives the orchestra a fresh set of ideas. Once a piece ends, the next begins automatically.</p>
+  <div id="keys"><kbd>Space</kbd> Play or pause <kbd>N</kbd> New stream <kbd>M</kbd> Mute <kbd>F</kbd> Focus</div>
+  <h3>Instruments and influences</h3>
+  <p class="fine">The strings alternate between soloists and full sections. A quiet line can pass from one player to another before the whole section takes up the theme.</p>
+  <p class="fine">Recordings from <a href="https://zenodo.org/records/3685367">IRCAM’s TinySOL</a> by Cella, Ghisi, Lostanlen, Lévy, Fineberg and Maresz (<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>), the <a href="https://versilian-studios.com/vsco-community/">Versilian Studios Chamber Orchestra 2 CE</a>, the <a href="https://versilian-studios.com/vcsl/">Versilian Community Sample Library</a> and <a href="https://github.com/sfzinstruments/karoryfer-bigcat.cello">Karoryfer × bigcat cello</a> played by Kamila Borowiak (CC0).</p>
+  <p class="fine">Piano from Alexander Holm’s <a href="https://freepats.zenvoid.org/Piano/acoustic-grand-piano.html">Salamander Grand Piano</a> (<a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a>). Recordings were edited, retuned, layered and encoded for the browser. <a href="samples/credits.txt">Full recording credits</a></p>
+  <p class="fine">Inspired by Mychael Danna, Philip Glass and Hans Zimmer. Set in <a href="fonts/newsreader-OFL.txt">Newsreader</a> and <a href="fonts/dmsans-OFL.txt">DM Sans</a>.</p>
+</dialog>
+<dialog id="copydialog" aria-labelledby="copylabel">
+  <button id="closecopy" aria-label="Close"><svg><use href="#ic-close"/></svg></button>
+  <h2 id="copylabel">Link to this stream</h2>
+  <input id="copyinput" type="text" readonly aria-labelledby="copylabel">
+</dialog>
+<noscript>Enable JavaScript to compose and play a score.</noscript>
 <script type="module" src="app.js"></script>
 </body>
 </html>

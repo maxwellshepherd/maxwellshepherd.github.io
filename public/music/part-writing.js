@@ -1,0 +1,299 @@
+// Parts are solved across a phrase. A small cost on each possible note or
+// voicing lets a player prepare the next change instead of jumping at it.
+const pc = p => (p % 12 + 12) % 12;
+const distance = (a, b) => Math.min(pc(a - b), pc(b - a));
+const range = (lo, hi) => Array.from({ length: Math.max(0, hi - lo + 1) }, (_, i) => lo + i);
+const byCost = (a, b) => a.cost - b.cost;
+
+export function bassPath(spans, previous, floor = 28) {
+  let paths = [{ cost: 0, pitch: previous, line: [] }];
+  for (let i = 0; i < spans.length; i++) {
+    const ch = spans[i][2];
+    const notes = range(floor, floor + 17).filter(p => pc(p) === ch.bass);
+    paths = notes.map(pitch => paths.map(p => {
+      const leap = p.pitch == null ? 0 : Math.abs(p.pitch - pitch);
+      const cost = p.cost + 0.19 * Math.abs(pitch - floor - 8)
+        + 0.35 * leap + Math.max(0, leap - 5) * 1.6;
+      return { cost, pitch, line: p.line.concat(pitch) };
+    }).sort(byCost)[0]);
+  }
+  return paths.sort(byCost)[0].line;
+}
+
+// Make room for a change of harmony inside a long melodic note. A consonant
+// common tone can stay tied. A suspension has to resolve by step.
+export function shapeLine(input, spans, opts) {
+  const { E, beats, root, theme, previous, altitude, cadence, closing, scale } = opts;
+  const chordAt = t => spans.find(([a, b]) => t >= a - 1e-7 && t < b - 1e-7)?.[2] ||
+    (t < 0 ? spans[0][2] : spans.at(-1)[2]);
+  const line = [];
+  for (const x of input) {
+    let current = x.slice();
+    for (const [start, , ch] of spans.slice(1)) {
+      if (start <= current[0] + 1e-6 || start >= current[1] - .01 || ch.pcs.includes(pc(current[2]))) continue;
+      const left = (current[1] - start) * E;
+      if (left < 1.01 && !ch.strict && distance(current[2], ch.bass) !== 1) continue;
+      const to = ch.pcs.flatMap(c => [-1, 0, 1].map(d => current[2] + c - pc(current[2]) + d * 12))
+        .sort((a,b) => (Math.abs(a-current[2]) - Math.abs(b-current[2])) || a - b)[0];
+      const suspend = current[2] > to && current[2] - to <= 2 && left >= 3 && !ch.strict
+        && !ch.pcs.some(c => distance(c, current[2]) === 1);
+      const at = start + (suspend ? 1 / E : 0);
+      const end = current[1];
+      current[1] = at;
+      line.push(current);
+      current = [at, end, to, current[3], false];
+    }
+    line.push(current);
+  }
+  if (!line.length) return line;
+  // Keep a short list of alternative paths. Track the *last two* pitches so
+  // that a leap can be answered by step and a repeated note can have purpose.
+  let paths = [{ cost: 0, pitches: [], last: previous, iv: 0 }];
+  for (let k = 0; k < line.length; k++) {
+    const [a, b, target, , pickup] = line[k];
+    const ch = chordAt(a);
+    const long = (b - a) * beats >= .92;
+    const down = Math.abs(a - Math.round(a)) < 1e-5;
+    const last = k === line.length - 1;
+    const want = k ? target - line[k-1][2] : 0;
+    const set = [];
+    const endRoot = last && (closing || cadence && ch.root === root);
+    const isLean = theme && !last && (b - a)*E <= 2.01 && line[k+1][2] < target && target-line[k+1][2] <= 2;
+    const mayPass = (!long && !down || pickup || isLean) && !ch.strict && !last;
+    for (let p = Math.max(55, altitude - 13); p <= Math.min(86, altitude + 13); p++) {
+      const member = ch.pcs.includes(pc(p)), foreign = !member && !scale(ch).includes(pc(p));
+      if ((!member && !mayPass) || foreign || (endRoot && pc(p) !== root)) continue;
+      if (!member && distance(p, ch.bass) === 1 && !isLean) continue;
+      let cost = (theme ? 1.8 : .95) * Math.abs(target - p) + .055 * Math.abs(p - altitude);
+      if (!member) cost += isLean && p === target ? 0 : .65;
+      if (ch.pcs.indexOf(pc(p)) === 3 && long) cost += .9;
+      if (!member && ch.pcs.some(q=>distance(p,q)===1) && !isLean) cost += .65;
+      if (last && !endRoot && pc(p) === ch.root) cost -= .4;
+      for (const [,z,h] of spans) {
+        if (z <= a || h === ch) continue;
+        const s = spans.find(([,,c])=>c===h)[0];
+        if (s >= b - .01) break;
+        if (!h.pcs.includes(pc(p))) cost += Math.min(z-s, b-s) * beats * (h.strict ? 16 : 4);
+      }
+      set.push({p, cost, member});
+    }
+    const next = [];
+    for (const {p, cost, member} of set) {
+      for (const path of paths) {
+        const iv = path.last == null ? 0 : p - path.last;
+        const d = Math.abs(iv);
+        let pen = .1 * d + .8 * Math.max(0, d - 5);
+        if (path.last != null) {
+          if (d === 6 || d === 10 || d === 11) pen += 7;
+          if (d > 9) pen += (d-9)*3;
+          if (k && d === 0) pen += (path.iv === 0 && k>1 ? 8 : want ? 3.3 : 1.2);
+          if (k && want && Math.sign(want) !== Math.sign(iv)) pen += theme ? 2.6 : 1.3;
+          if (k && Math.abs(path.iv) >= 5 && Math.sign(iv) === Math.sign(path.iv)) pen += 1.9 + d * .45;
+          if (k && Math.abs(path.iv) >= 5 && d <= 2 && iv * path.iv < 0) pen -= .8;
+          if (k && (!member || !path.member) && d>2) pen+=2.5*(d-2);
+          if (k && !path.member && !member) pen += 4;
+          if (k && path.pitches.at(-2) === p && d >= 5) pen += 1.6;
+          if (k>=3 && path.pitches.at(-2)===p && path.pitches.at(-3)===path.last) {
+            // Stop a repeated two-note rocking motion taking over a tune.
+            pen += path.pitches.at(-4)===p ? 14 : (b-a)*E<2.05 ? 6 : 3.2;
+          }
+          if (!k) pen *= .56;
+        }
+        next.push({ cost: path.cost + cost + pen, last:p, iv, member, pitches:path.pitches.concat(p) });
+      }
+    }
+    // Limit duplicate histories while retaining different solutions for the cadence.
+    const seen = new Set();
+    paths = next.sort(byCost).filter(x=>{
+      const key = x.last*64+x.iv;
+      if (seen.has(key)) return false;
+      seen.add(key); return true;
+    }).slice(0,14);
+    if (!paths.length) return line;
+  }
+  const best = paths[0].pitches;
+  return line.map((x,i)=>{ x[2]=best[i];return x; });
+}
+
+// A choir distributes one chord across its desks. It needs one third, a
+// foundation, and occasionally the colour note, with space below the tune.
+export function spreadChord(ch, desks, melody, lowNote, energy, previousTop) {
+  if (!desks.length) return [];
+  const upper = melody.length ? Math.max(...melody) : Infinity;
+  const center = melody.length ? melody.reduce((a,b)=>a+b,0)/melody.length : Infinity;
+  const under = center >= 62 && center < 96;
+  const hasRoot = lowNote != null && pc(lowNote) === ch.root;
+  const all = desks.map(d=>({...d, parts:[]}));
+  const seats = all.flatMap((d,index) => Array.from({length:d.count},(_,v)=>({
+    index,v,lo:d.lo,hi:d.hi,prev:d.prev?.[v],target: d.lo+(d.hi-d.lo)*(v+1)/(d.count+1),
+  }))).sort((a,b)=>a.target-b.target);
+  const base = lowNote == null ? 0 : lowNote;
+  const pcs = ch.pcs;
+  let paths = [{cost:0,notes:[],mask:hasRoot?1:0}];
+  for (let i=0;i<seats.length;i++) {
+    const {lo,hi,prev,target}=seats[i];
+    const candidates=range(lo,hi).filter(p=>pcs.includes(pc(p)));
+    const next=[];
+    for (const p of candidates) {
+      const bit=1<<pcs.indexOf(pc(p));
+      const gap=p-base;
+      let local=.24*Math.abs(p-target);
+      if (prev != null) local += .48 * Math.abs(p-prev) - (prev===p?.72:0);
+      if (p<51 && gap<9) local+=1.4*(9-gap);
+      if (p < 55 && (bit===8 || (bit===2 && gap<12))) local+=4;
+      if (melody.includes(p)) local+=2.5;
+      if (melody.some(m=>Math.abs(m-p)===1)) local+=12;
+      if (melody.some(m=>Math.abs(m-p)===13)) local+=3.5;
+      if (melody.some(m=>distance(m,p)===1)) local+=2.4;
+      if (under && p>center-3) local+=2+Math.max(0,p-center)*.43;
+      if (under && p>=upper && energy<.75) local+=2.5;
+      if (i===seats.length-1 && previousTop) local+=.08*Math.abs(previousTop-p);
+      for(const path of paths) {
+        const last=path.notes.at(-1);
+        if (last != null && p<=last) continue;
+        let cost=path.cost+local;
+        if (last!=null) {
+          const space=p-last;
+          if (space<3)cost+=space===1?15:4;
+          if (path.notes.some(n=>p-n===13))cost+=5;
+          if (last<54 && space<5)cost+=(5-space)*2;
+          if (space>10)cost+=(space-10)*.8;
+        }
+        if(path.mask&bit)cost+=bit===2?2:bit===8?3.5:.35;
+        else cost-=bit===2?6:bit===1?4:bit===4?2.2:2.5;
+        next.push({cost,notes:path.notes.concat(p),mask:path.mask|bit});
+      }
+    }
+    // If registers collide, thin the desk instead of forcing a crossing.
+    if (!next.length) break;
+    const seen=new Set();
+    paths=next.sort(byCost).filter(x=>{
+      const key=x.notes.at(-1)*16+x.mask;
+      if(seen.has(key))return false;
+      seen.add(key);return true;
+    }).slice(0,32);
+  }
+  paths[0].notes.forEach((p,i)=>all[seats[i].index].parts.push(p));
+  return all.map(d=>d.parts);
+}
+
+// A short second voice for a theme. Start off the main attacks, walk
+// through held notes, then rest before the cadence. Search the phrase
+// together so the answer has its own direction and breathing point.
+export function answerPhrase(lead,spans,rangeOfPart,opts) {
+  const {E,beats,from,until,brief,previous}=opts;
+  const [lo,hi]=rangeOfPart;
+  const chordAt=at=>spans.find(([a,b])=>a<=at+1e-6 && b>at+1e-6)?.[2]||spans.at(-1)[2];
+  const cells=[];
+  const center=lead.reduce((acc,v)=>acc+v.pitch,0)/lead.length;
+  const below=center>(lo+hi)*.5;
+  const target=Math.max(lo+4,Math.min(hi-4,center+(below?-8:8)));
+  const beat=E/beats;
+  const leadAt=t=>lead.findLast(n=>n.b0<=t+.001);
+  const minLen=1.25/E;
+  function propose(a,b){
+    if (a<from || b>until+.001 || (b-a)<minLen || (cells.length && a<cells.at(-1).b-.001))return;
+    if (lead.some(n=>Math.abs(n.b0-a)<.4/E))return;
+    const ch=chordAt(a);
+    const over=lead.filter(n=>n.b1>a+.15/E && n.b0<b-.15/E);
+    const next=chordAt(b-.02/E);
+    const options=range(lo,hi).filter(p=>ch.pcs.slice(0,3).includes(pc(p)) && next.pcs.includes(pc(p))
+      && over.every(n=>{
+        const gap=Math.abs(p-n.pitch);
+        if(gap<3 || (below ? p>=n.pitch:p<=n.pitch))return false;
+        return ![1,6,11].includes(gap%12);
+      }));
+    if(options.length)cells.push({a,b,options,lead:leadAt(a)?.pitch??center});
+  }
+  for (let k=0;k<lead.length;k++) {
+    const n=lead[k],end=Math.min(until-(brief?.55:.28)/beats,lead[k+1]?.b0??n.b1);
+    let at=n.b0+Math.max(1,beat*.67)/E;
+    if (n.b0<.15 && until>2)at=Math.max(at,.5);
+    // An answer can run up to the next beat, even across a breath.
+    if (end-at<minLen || (brief && k===0))continue;
+    const enough=end-at>=(beat+1.75)/E;
+    const pivot=Math.round((at+.47*(end-at))*E)/E;
+    if(enough && pivot-at>=minLen && end-pivot>=minLen){
+      propose(at,pivot);propose(pivot,end-.08/E);
+    }else propose(at,end-.08/E);
+    if(brief && cells.length>=2)break;
+    if(cells.length>=7)break;
+  }
+  if(!cells.length) return [];
+  let paths=[{cost:0,last:previous,notes:[],iv:0}];
+  for(const [j,cell] of cells.entries()){
+    const {options,lead:other}=cell;
+    const next=[];
+    for(const p of options)for(const path of paths){
+      const gap=pc(Math.abs(other-p));
+      let cost=path.cost+.31*Math.abs(p-target)+([3,4,8,9].includes(gap)?-.8:gap===0?2:.3);
+      const iv=path.last==null ? 0:p-path.last;
+      const d=Math.abs(iv);
+      if (path.last!=null) {
+        cost+=d*.34+Math.max(0,d-4)*1.4;
+        if(!d && j)cost+=path.iv===0?7:2.6;
+        if(j && (other-cells[j-1].lead)*iv<0)cost-=1.8;
+        if(j && Math.abs(path.iv)>3 && path.iv*iv<0)cost-=.9;
+        if(j && [0,7].includes(gap) && gap===pc(Math.abs(cells[j-1].lead-path.last)) && d)cost+=4;
+      }
+      next.push({cost,iv,last:p,notes:[...path.notes,p]});
+    }
+    paths=next.sort(byCost).slice(0,10);
+  }
+  const answer=[];
+  for (let j=0;j<cells.length;j++){
+    const {a,b}=cells[j],p=paths[0].notes[j];
+    const prev=answer.at(-1);
+    if(prev && prev.p===p && a-prev.b<.24/E)prev.b=b;
+    else answer.push({a,b,p});
+  }
+  return answer;
+}
+
+// Keep an ostinato recognizable at the scale of a phrase. Short groups
+// take different slices of the same cell. Adjacent notes can move even
+// when the main voice rules out the composer's first choice.
+export function figurePitch(l,tones,pos,group,j,bar,answer,over) {
+  const cell=l.cell;
+  const cycle=l.process==='cycle';
+  const growth=l.process==='grow';
+  let idx=cycle?l.phase+pos:answer?group+bar:j;
+  // The first statement establishes the cell. The next two bars open
+  // out, and the fourth turns back towards the first.
+  const phase=bar%4;
+  if(!answer && !cycle){
+    if(phase===1 && group%2)idx+=1;
+    if(phase===2 && group>0)idx+=growth?2:group;
+    if(phase===3 && group===0)idx+=1;
+    if(!growth && l.grouping[group]<=2 && group%2)idx+=1;
+  }
+  let point=cell[idx%cell.length];
+  if(!answer && phase===3 && group>0 && !cycle)point=3-point;
+  const preferred=tones[point%tones.length];
+  const recent=l.recent||[];
+  const prev=recent.at(-1);
+  let best=preferred,cost=Infinity;
+  for(let k=0;k<tones.length;k++){
+    const p=tones[k];
+    let c=.78*Math.abs(p-preferred);
+    if (prev!=null) {
+      const gap=Math.abs(p-prev);
+      if(!gap)c+=answer?2:5;
+      if(gap>7)c+=.9*(gap-7);
+      if(gap===6)c+=1.8;
+      if(p===recent.at(-2) && prev===recent.at(-3)) {
+        c+=recent.at(-4)===p ? 8:2;
+        if(recent.at(-5)===prev)c+=3;
+      }
+    }
+    if (over){
+      const gap=Math.abs(p-over.pitch);
+      if(gap<2)c+=9;
+      if(distance(p,over.pitch)===1)c+=6;
+      if(gap===2)c+=1.2;
+    }
+    if(c<cost){best=p;cost=c;}
+  }
+  l.recent=[...recent.slice(-4),best];
+  return best;
+}

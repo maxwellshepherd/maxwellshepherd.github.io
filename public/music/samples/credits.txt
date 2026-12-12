@@ -1,0 +1,43 @@
+Threshold
+An endless score
+
+Recordings used in this edition
+
+TinySOL, an audio dataset of isolated musical notes, version 6.0
+Carmine-Emanuele Cella, Daniele Ghisi, Vincent Lostanlen, Fabien Lévy,
+Joshua Fineberg and Yan Maresz. IRCAM.
+https://doi.org/10.5281/zenodo.3685367
+Creative Commons Attribution 4.0 International
+https://creativecommons.org/licenses/by/4.0/
+Strings, woodwinds and brass.
+
+Versilian Studios Chamber Orchestra 2, Community Edition
+Sam Gossner and contributors
+https://versilian-studios.com/vsco-community/
+https://github.com/sgossner/VSCO-2-CE
+CC0. Orchestral sections, solo instruments, organ and percussion.
+
+Versilian Community Sample Library
+Sam Gossner and contributors
+https://versilian-studios.com/vcsl/
+https://github.com/sgossner/VCSL
+CC0. Concert harp, marimba, glockenspiel and timpani.
+
+Karoryfer × bigcat cello
+Performed by Kamila Borowiak
+https://github.com/sfzinstruments/karoryfer-bigcat.cello
+CC0. Bowed and plucked cello.
+
+Salamander Grand Piano V3
+Alexander Holm
+https://freepats.zenvoid.org/Piano/acoustic-grand-piano.html
+Creative Commons Attribution 3.0
+https://creativecommons.org/licenses/by/3.0/
+Five recorded velocity layers from a Yamaha C5.
+
+CC0 terms
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Recordings have been selected, excerpted, aligned, tuned and balanced for
+Threshold. Some have been equalized, layered in stereo or looped with
+crossfades. Audio has been encoded as MP3 for loading on demand.
