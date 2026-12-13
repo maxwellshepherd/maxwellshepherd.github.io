@@ -1,5 +1,4 @@
-import { Engine } from './engine.js';
-import { Composer } from './composer.js';
+import { composerFor, engineFor } from './modes.js';
 
 const baseURL = new URL('.', import.meta.url).href;
 export const dispatchAt = e => (e.t ?? e.t0) - (e.lead || 0);
@@ -47,7 +46,7 @@ export class Player {
       || this.infos.findLast(i=>i.t0<=t) || this.infos[0];
   }
 
-  async start(seed,paused=false) {
+  async start(seed,paused=false,mode=this.mode||'orchestra') {
     if (this.busy) return false;
     this.busy=true;
     try {
@@ -56,13 +55,13 @@ export class Player {
         // Resume in the click handler, before any network requests on iOS.
         await this.ctx.resume();
       } else if (!paused && this.ctx.state!=='running') await this.ctx.resume();
-      const engine=new Engine(this.ctx,{seed});
-      const comp=new Composer(seed);
+      const engine=engineFor(mode,this.ctx,seed);
+      const comp=composerFor(mode,seed);
       const pre=[comp.next()];
       const initial=pre[0].events.filter(ev=>dispatchAt(ev)<5.8);
-      await engine.open(baseURL,this.engine?.library);
+      await engine.open?.(baseURL,mode===this.mode?this.engine.library:undefined);
       await engine.library.prepare(initial,(d,n)=>this.hooks.progress(d/n));
-      if (!initial.some(ev=>ev.type==='note' && engine.library.regions(ev).some(r=>engine.buffers[r.f]))) {
+      if (mode==='orchestra' && !initial.some(ev=>ev.type==='note' && engine.library.regions(ev).some(r=>engine.buffers[r.f]))) {
         engine.library.unavailable.clear();
         throw Error('The opening samples could not load. Check your connection and try again.');
       }
@@ -78,13 +77,13 @@ export class Player {
       }
       this.stopClock();
       if (old) {old.volume.disconnect();old.onNote=null;}
-      Object.assign(this,{seed,engine,composer:comp,pre,infos:[],notes:[],decisions:[],queue:[],
+      Object.assign(this,{mode,seed,engine,composer:comp,pre,infos:[],notes:[],decisions:[],queue:[],
         base:this.ctx.currentTime+.19,lastPrune:0,shifts:0,waiting:false});
       this.origin=this.base+.3;
       engine.onNote=(track,pitch,t,dur,dyn)=>this.notes.push({track,pitch,t,dur,dyn});
       engine.volume.gain.setValueAtTime(this.volume,this.ctx.currentTime);
       this.running=!paused;
-      this.hooks.begin(seed);
+      this.hooks.begin(seed,mode);
       this.tick();
       if (!paused) this.startClock();
       return true;
@@ -144,7 +143,9 @@ export class Player {
     const now=ctx.currentTime;
     const hidden=document.hidden;
     const ahead=hidden?48:5;
-    const bank=this.engine.library;
+    // Synth notes can always be made synchronously. Only the orchestra
+    // depends on files arriving over the network.
+    const bank=this.mode==='synth'?null:this.engine.library;
     // Preload enough of the score that hiding a tab can schedule its
     // entire background window immediately, even with a cold cache.
     const fetchAhead=hidden ? 68 : 52;
@@ -161,7 +162,8 @@ export class Player {
       this.queue.sort(byTime);
       this.decisions.sort((a,b)=>a.t-b.t);
       const engine=this.engine;
-      bank.prepare(this.queue).then(()=>{
+      if(!bank)engine.library.warm(this.queue);
+      else bank.prepare(this.queue).then(()=>{
         if(engine===this.engine && !this.busy)bank.prune(this.queue);
       });
     }
@@ -171,12 +173,12 @@ export class Player {
     const horizon=now+ahead;
     while(n<this.queue.length && dispatchAt(this.queue[n])<horizon){
       const e=this.queue[n];
-      if (!bank.ready(e))break;
+      if (bank && !bank.ready(e))break;
       this.engine.play(e);
       n++;
     }
     this.queue.splice(0,n);
-    const held=this.queue.length && dispatchAt(this.queue[0])<now+.34 && !bank.ready(this.queue[0]);
+    const held=bank && this.queue.length && dispatchAt(this.queue[0])<now+.34 && !bank.ready(this.queue[0]);
     if(held)this.shift(now+.52-dispatchAt(this.queue[0]));
     if(!!held!==this.waiting){
       this.waiting=!!held;
@@ -184,11 +186,13 @@ export class Player {
     }
     if (now-this.lastPrune>2 && !this.busy) {
       this.lastPrune=now;
-      bank.prune(this.queue);
+      bank?.prune(this.queue);
       this.notes=this.notes.filter(note=>note.t+note.dur>now-26);
     }
     while(this.infos.length>1 && this.infos[1].t0<=now-2)this.infos.shift();
-    const audible=this.now;
+    // When a stream is changed while paused, its first decisions should
+    // already be visible even though the audio clock is stopped.
+    const audible=this.running?this.now:Math.max(this.origin,this.now);
     while(this.decisions.length && this.decisions[0].t<=audible){
       const t=this.decisions[0].t, group=[];
       while(this.decisions.length && this.decisions[0].t-t<.075)group.push(this.decisions.shift());

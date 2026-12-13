@@ -51,7 +51,9 @@ const relief=[
 const ink=['#b3836a','#936d63','#67575a','#494952','#323c4a','#202f40','#142334','#0c1725'];
 const dusk=['#8a7373','#775d61','#524e5e','#384052','#2b3546','#1b2a3d','#112131','#0a1320'];
 
-function engraving(canvas) {
+const neonInk=['#c96197','#9c4484','#673c86','#403370','#292962','#1d214c','#151733','#0c1127'];
+const neonDusk=['#814e99','#64478a','#4f4283','#3d327a','#2f2962','#1e204f','#101d39','#0d1425'];
+function engraving(canvas,synth) {
   const w=canvas.clientWidth, h=canvas.clientHeight;
   const dpr=Math.min(2,devicePixelRatio||1,Math.sqrt(5500000/(w*h)));
   const width=Math.round(w*dpr), height=Math.round(h*dpr);
@@ -65,16 +67,19 @@ function engraving(canvas) {
   const mid=w<890;
   const cx=w*.5+Math.min(w*(small?.246:mid?.232:.207),277);
   const cy=h*(small?.297:mid?.385:.416);
-  const radius=Math.min(w*(small?.11:.083),h*(small?.114:.151),94);
+  const radius=Math.min(w*(small?.11:.083),h*(small?.114:.151),94)*(synth?1.12:1);
   const dia=Math.min(Math.max(h*1.3,w*.42),h*1.9);
   const span=Math.min(Math.max(w,small?h*1.85:h*2.1),h*4.4);
   const y0=small?cy-.414*h:0;
   const fill=g=>{c.fillStyle=g;c.fillRect(0,0,w,h);};
   const disc=(x,y,r)=>{c.beginPath();c.arc(x,y,r,0,tau);c.fill();};
-  fill(stops(c.createLinearGradient(0,0,0,h),[[0,'#0b1728'],[.25,'#1e3449'],[.49,'#53606a'],[.8,'#162333'],[1,'#0a1017']]));
+  fill(stops(c.createLinearGradient(0,0,0,h),synth?
+    [[0,'#0e142d'],[.28,'#332d69'],[.5,'#904887'],[.76,'#17243c'],[1,'#0a1017']]:
+    [[0,'#0b1728'],[.25,'#1e3449'],[.49,'#53606a'],[.8,'#162333'],[1,'#0a1017']]));
   c.save();
   c.translate(cx,cy+h*.11);c.scale(1,.66);
   c.fillStyle=stops(c.createRadialGradient(0,0,0,0,0,dia),
+    synth?[[0,'#ff9f86'],[.17,'#fb5e91'],[.34,'#ac428c'],[.6,'#372269ab'],[1,'#1c244000']]:
     [[0,'#ffce8d'],[.175,'#de9f69'],[.38,'#a07565'],[.67,'#40506789'],[1,'#1d354900']]);
   c.fillRect(-dia,-dia,dia*2,dia*2);c.restore();
   // Horizontally drifting, hairline streaks become dense at the horizon.
@@ -82,7 +87,7 @@ function engraving(canvas) {
     const u=rand(),y=cy+h*(.24-Math.pow(rand(),1.25)*.515);
     const x=cx+(u-.5)*span;
     const a=h*(.023+rand()**3*.51);
-    c.fillStyle=(i%3?'#ffd8a2':'#442d3e')+(4+Math.floor(rand()*11)).toString(16).padStart(2,'0');
+    c.fillStyle=(synth?(i%3?'#ffc5d3':'#0a194d'):(i%3?'#ffd8a2':'#442d3e'))+(4+Math.floor(rand()*11)).toString(16).padStart(2,'0');
     c.fillRect(x,y+noise(x/42+y*4)*7,a,.3+rand()*1.1);
   }
   const veil=stops(c.createLinearGradient(0,0,w,0),[[0,'#0a1421ee'],[.19,'#0b1622e3'],[.36,'#0b1726bf'],[.58,'#1220332b'],[.695,'#14233400'],[1,'#0a192455']]);
@@ -103,7 +108,7 @@ function engraving(canvas) {
   // The rings are also the tracks for the live pinpoints.
   for(const [k,a] of [[1.2,.45],[1.75,.38],[1.8,.16],[2.53,.26],[3.55,.22],[5.1,.12]]){
     const r=radius*k;
-    c.strokeStyle='rgba(255,222,172,'+a+')';
+    c.strokeStyle=(synth?'rgba(198,178,255,':'rgba(255,222,172,')+a+')';
     c.beginPath();c.arc(cx,cy,r,0,tau);c.stroke();
     for(let i=0;i<3;i++){
       const t=Math.PI+rand()*Math.PI;
@@ -111,12 +116,21 @@ function engraving(canvas) {
     }
   }
   const halo=stops(c.createRadialGradient(cx,cy,radius*.8,cx,cy,radius*2.4),
+    synth?[[0,'#ff7485c9'],[.34,'#ff5e8d36'],[1,'#f1779400']]:
     [[0,'#ffe9adba'],[.24,'#ffc57f45'],[1,'#ef987300']]);
   c.fillStyle=halo;disc(cx,cy,radius*2.4);
-  c.fillStyle=stops(c.createLinearGradient(0,cy-radius,0,cy+radius),
+  c.save();
+  c.beginPath();c.arc(cx,cy,radius,0,tau);c.clip();
+  c.fillStyle=stops(c.createLinearGradient(0,cy-radius,0,cy+radius),synth?
+    [[0,'#fff2b9'],[.36,'#ffba90'],[.69,'#ff779c'],[1,'#ff489a']]:
     [[0,'#fff5cf'],[.45,'#ffe3a1'],[1,'#ffc47b']]);
-  disc(cx,cy,radius);
-  c.save();c.clip();
+  if(synth){
+    // Increasing gaps leave the glow visible through the setting disc.
+    c.fillRect(cx-radius,cy-radius,2*radius,radius*.89);
+    for(let j=0;j<10;j++){
+      c.fillRect(cx-radius,cy+radius*(-.11+.112*j+.008*j),2*radius,radius*(.11-.008*j));
+    }
+  }else disc(cx,cy,radius);
   for(let i=0;i<Math.min(7800,radius*radius*1.86);i++){
     const x=(rand()*2-1)*radius,y=(rand()*2-1)*radius;
     c.fillStyle=i%3?'#b675440e':'#fffff132';
@@ -145,10 +159,11 @@ function engraving(canvas) {
     ridgeLines.push(crest);
     // Warm in the pass, cold on the shaded slope.
     const grad=c.createLinearGradient(cx-span*.42,0,cx+span*.36,0);
-    grad.addColorStop(0,k<2?'#34465a':dusk[Math.min(k+1,7)]);
-    grad.addColorStop(.41,dusk[k]);
-    grad.addColorStop(.54,ink[k]);grad.addColorStop(.71,dusk[k]);
-    grad.addColorStop(1,dusk[Math.min(k+1,7)]);
+    const far=synth?neonDusk:dusk,near=synth?neonInk:ink;
+    grad.addColorStop(0,k<2?'#34465a':far[Math.min(k+1,7)]);
+    grad.addColorStop(.41,far[k]);
+    grad.addColorStop(.54,near[k]);grad.addColorStop(.71,far[k]);
+    grad.addColorStop(1,far[Math.min(k+1,7)]);
     path(crest);c.lineTo(w,h);c.lineTo(0,h);c.closePath();c.fillStyle=grad;c.fill();
     c.save();c.clip();
     // Fine directional cuts in the slopes, lit from the centre of the pass.
@@ -169,11 +184,12 @@ function engraving(canvas) {
         c.stroke();
       }
       const mist=stops(c.createLinearGradient(0,cy-h*.09+k*h*.043,0,cy+h*.26+k*h*.037),
+        synth?[[0,'#ea80de00'],[.45,'#f580df16'],[1,k<3?'#df69ce94':'#ab5bdf4e']]:
         [[0,'#ffdba900'],[.45,'#fdb98b23'],[1,k<3?'#ffbf8aca':'#dc97686b']]);
       fill(mist);
     }
     c.restore();
-    path(crest);c.strokeStyle=k<3?'#ffdfa382':k<5?'#fbc78c4a':'#ccae7f50';
+    path(crest);c.strokeStyle=synth?(k<3?'#ffaddaad':k<5?'#ee8feb87':'#579aef8a'):k<3?'#ffdfa382':k<5?'#fbc78c4a':'#ccae7f50';
     c.lineWidth=k<4?.72:.62;c.stroke();
   }
   // Engrave the rhythm of the hills in two families of flowing lines.
@@ -205,8 +221,8 @@ function engraving(canvas) {
       }
     }
   }
-  staff(5,21,'218,174,128',.45,.68);
-  staff(7,32,'129,171,190',.42,.68);
+  staff(5,21,synth?'223,132,255':'218,174,128',synth?.65:.45,.68);
+  staff(7,32,synth?'78,211,255':'129,171,190',synth?.76:.42,.68);
   // Keep the typography and the player on deep ink, including on phones.
   fill(stops(c.createLinearGradient(0,0,w,0),small?
     [[0,'#08101d94'],[.36,'#0a13214f'],[.65,'#101c2d00'],[1,'#0a132109']]:
@@ -232,9 +248,9 @@ function engraving(canvas) {
 export function makeSky(canvas,lights) {
   const c=lights.getContext('2d');
   const motion=matchMedia('(prefers-reduced-motion: reduce)');
-  let view,resize=0,last=-1, painted=false;
+  let view,resize=0,last=-1, painted=false, electronic=document.body.classList.contains('synth');
   const draw=()=>{
-    view=engraving(canvas);
+    view=engraving(canvas,electronic);
     if(!view)return;
     lights.width=canvas.width;
     lights.height=canvas.height;
@@ -247,7 +263,11 @@ export function makeSky(canvas,lights) {
   });
   observer.observe(canvas);
   draw();
-  return (time,notes)=>{
+  return (time,notes,synth=false)=>{
+    if(electronic!==synth){
+      electronic=synth;last=-1;
+      draw();
+    }
     if(!view || time===last)return;
     const {w,h,cx,cy,radius}=view;
     if (painted)c.clearRect(0,0,w,h);
@@ -256,14 +276,20 @@ export function makeSky(canvas,lights) {
     for(const note of notes){
       const age=time-note.t;
       if(age<0 || age>note.dur+.85)continue;
+      if(electronic&&note.track==='kick'){
+        c.globalAlpha=.36*clamp(1-age*4.5);
+        c.strokeStyle='#ff99ce';c.lineWidth=2;
+        c.beginPath();c.arc(cx,cy,radius*(1.01+age*.87),Math.PI,tau);c.stroke();painted=true;
+        continue;
+      }
       const a=Math.PI*(1.06+((note.pitch*31)%61)/70)+time*.012;
       const r=radius*[1.2,1.75,2.53,3.55][note.pitch%4];
       const x=cx+r*Math.cos(a),y=cy-Math.abs(r*Math.sin(a));
       const v=clamp((note.dur+.85-age)*1.4)*clamp(age*6)*(.5+.5*note.dyn);
       c.globalAlpha=v;
-      c.fillStyle=stops(c.createRadialGradient(x,y,0,x,y,14),[[0,'#fff8db'],[.15,'#ffe8abaf'],[1,'#ffb87500']]);
+      c.fillStyle=stops(c.createRadialGradient(x,y,0,x,y,14),electronic?[[0,'#a9fbff'],[.15,'#84eaffaf'],[1,'#a888ff00']]:[[0,'#fff8db'],[.15,'#ffe8abaf'],[1,'#ffb87500']]);
       c.fillRect(x-14,y-14,28,28);
-      c.fillStyle='#fff7cb';c.beginPath();c.arc(x,y,1.6,0,tau);c.fill();painted=true;
+      c.fillStyle=electronic?'#b9faff':'#fff7cb';c.beginPath();c.arc(x,y,1.6,0,tau);c.fill();painted=true;
     }
   };
 }

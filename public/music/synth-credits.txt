@@ -1,0 +1,17 @@
+Threshold
+Electronic instruments
+
+Sung vowels from Freesound recording 442571, CC0
+https://freesound.org/people/mooncubedesign/sounds/442571/
+Source copy and provenance
+https://github.com/OpenLyceum/WaveComposer/blob/main/CREDITS.md
+
+Concert harp, hand claps, snare, hi-hat and small shaker
+Versilian Community Sample Library, CC0
+https://github.com/sgossner/VCSL/tree/c1ea7bcc3c7309650ab0da9d15c9cd1fbc4a4c7e
+
+https://creativecommons.org/publicdomain/zero/1.0/
+
+The voice was sliced, filtered and retuned into short vowel sounds.
+The harp and percussion were trimmed and shaped into attacks.
+The browser uses those sounds to build the instruments as it plays.

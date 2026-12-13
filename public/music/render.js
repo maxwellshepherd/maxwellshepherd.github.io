@@ -1,5 +1,4 @@
-import { Engine } from './engine.js';
-import { Composer } from './composer.js';
+import { composerFor, engineFor } from './modes.js';
 import { dispatchAt } from './player.js';
 
 const base=new URL('.',import.meta.url).href;
@@ -31,16 +30,16 @@ function pcm(buf,first){
   return {bytes:wav.length,peak};
 }
 
-export async function renderEvents(events,seconds,seed=1,from=0){
+export async function renderEvents(events,seconds,seed=1,from=0,mode='orchestra'){
   // Render from time zero to preserve the exact dynamics, round-robin
   // samples, reverb and instrument tails at an arbitrary starting point.
   const start=Math.round(from*sr);
   const ctx=new OfflineAudioContext(2,start+Math.ceil(sr*seconds),sr);
-  const engine=new Engine(ctx,{seed});
+  const engine=engineFor(mode,ctx,seed);
   const sorted=events.slice().sort((a,b)=>dispatchAt(a)-dispatchAt(b));
-  await engine.open(base);
+  await engine.open?.(base);
   await engine.library.prepare(sorted);
-  if(engine.library.unavailable.size)throw Error('Missing samples while rendering');
+  if(engine.library.unavailable?.size)throw Error('Missing samples while rendering');
   engine.build();
   const blocks=[];
   let i=0;
@@ -64,7 +63,7 @@ export async function renderEvents(events,seconds,seed=1,from=0){
 
 export async function renderOffline(seconds,seed,opts={}){
   const from=opts.from||0;
-  const c=new Composer(seed);
+  const c=composerFor(opts.mode,seed);
   const evs=[],infos=[],noteTimes=[];
   const solo=opts.solo?new Set(opts.solo):null;
   let ndec=0;
@@ -78,7 +77,7 @@ export async function renderOffline(seconds,seed,opts={}){
       evs.push(e);
     }
   }
-  const data=await renderEvents(evs,seconds,seed,from);
+  const data=await renderEvents(evs,seconds,seed,from,opts.mode);
   return {...data,decisions:ndec,events:evs.length,noteTimes,
     infos:infos.map(i=>({name:i.section,piece:i.piece,key:i.key,mode:i.mode,meter:i.meter,
       bpm:i.bpm,t0:i.t0,t1:i.t1,energy:i.energy,chords:i.chords}))};

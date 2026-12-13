@@ -1,4 +1,4 @@
-import { Composer } from './composer.js';
+import { composerFor } from './modes.js';
 import { Player } from './player.js';
 import { Score } from './score-view.js';
 import { Choices } from './choices.js';
@@ -8,12 +8,27 @@ const icon=(id,kind)=>$(id).querySelector('use').setAttribute('href','#ic-'+kind
 const randomSeed=()=>Math.floor(Math.random()*999999999)+1;
 const fromURL=Number(new URL(location.href).searchParams.get('seed'));
 let seed=Number.isInteger(fromURL) && fromURL>0 && fromURL<=4294967295?fromURL:randomSeed();
+let mode=new URL(location.href).searchParams.get('mode')==='synth'?'synth':'orchestra';
+const modeButtons=[...document.querySelectorAll('#modes button')];
+function setMode(value){
+  mode=value;
+  const electronic=value==='synth';
+  document.body.classList.toggle('synth',electronic);
+  for(const b of modeButtons)b.setAttribute('aria-pressed',String(b.dataset.mode===value));
+  $('tagline').textContent=electronic?'Synths and drums, composed as you listen.':'An orchestra that composes as you listen.';
+  $('ensemble').textContent=electronic?'Synths & drums':'Orchestra';
+  $('meter-name').textContent=electronic?'Energy':'Dynamics';
+  $('viz').setAttribute('aria-label',electronic?'Scrolling electronic score. The lowest rows show drum hits. Higher notes appear higher up.':'Scrolling orchestral score. Each line shows when an instrument plays a note. Higher notes appear higher up.');
+  document.title='Threshold · '+(electronic?'Synth-pop / EDM':'An endless score');
+}
+setMode(mode);
 const feed=new Choices();
 const score=new Score();
 
 function link(){
   const u=new URL(location.href);
   u.search='';u.hash='';
+  if(mode==='synth')u.searchParams.set('mode',mode);
   u.searchParams.set('seed',String(seed));
   return u.href;
 }
@@ -28,7 +43,7 @@ function preview(n,save=false) {
   setStream(n,save);
   // Compose the actual opening locally. No AudioContext or sample requests
   // until Play. Use an independent composer so Play starts at exactly bar 1.
-  const comp=new Composer(seed);
+  const comp=composerFor(mode,seed);
   const {info,events,decisions}=comp.next();
   const infos=[info];
   while(infos.at(-1).t1<22) {
@@ -68,7 +83,8 @@ const player=new Player({
     $('bar').setAttribute('aria-valuenow',percent);
     $('fill').style.width=percent+'%';
   },
-  begin(n) {
+  begin(n,value) {
+    setMode(value);
     setStream(n);
     player.ctx.onstatechange=status;
     feed.reset(true);
@@ -114,13 +130,15 @@ async function changeTransport(action,loading){
     player.hooks.progress(0);
     status();
   }
+  for(const b of modeButtons)b.disabled=true;
   $('play').disabled=$('next').disabled=true;
   try{await action();}
   catch(e){
     console.error(e);
-    showMessage(e.message?.startsWith('The opening')?e.message:'Couldn’t start the orchestra. Check your connection and press Play to retry.');
+    showMessage(e.message?.startsWith('The opening')?e.message:'Couldn’t start the score. Check your connection and press Play to retry.');
     if(!player.running)silent?.pause();
   }finally{
+    for(const b of modeButtons)b.disabled=false;
     $('play').disabled=$('next').disabled=false;
     $('bar').classList.remove('on');
     document.body.classList.remove('loading');
@@ -131,7 +149,7 @@ function play(){
   if(player.busy)return;
   if(!player.running || player.ctx?.state!=='running')enablePlayback();
   else silent?.pause();
-  return changeTransport(()=>player.engine?player.toggle():player.start(seed),!player.engine);
+  return changeTransport(()=>player.engine?player.toggle():player.start(seed,false,mode),!player.engine);
 }
 function next(){
   if(player.busy)return;
@@ -140,6 +158,13 @@ function next(){
   if(!player.engine){preview(n,true);return;}
   return changeTransport(()=>player.start(n,!player.running),true);
 }
+for(const button of modeButtons)button.addEventListener('click',()=>{
+  const value=button.dataset.mode;
+  if(player.busy||value===mode)return;
+  if(!player.engine){
+    setMode(value);preview(seed,true);
+  }else changeTransport(()=>player.start(seed,!player.running,value),true);
+});
 $('play').addEventListener('click',play);
 $('next').addEventListener('click',next);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden && player.engine)resumeDrawing();});

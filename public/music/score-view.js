@@ -16,11 +16,23 @@ const names={
   trumpets:'Trumpets',tpt:'Trumpets',trombones:'Trombones',tuba:'Tuba',timp:'Timpani',
   glock:'Glockenspiel'
 };
+const synthTracks={
+  impact:['Impact','#ff7aae'],reverse:['Reverse','#e9affc'],
+  pulse:['Gated keys','#8fc5f8'],reese:['Reese bass','#64cfc5'],bloom:['Saw stack','#9eb9fe'],
+  descant:['Descant','#ffd7e5'],halo:['Choir','#fab0e5'],lead:['Lead','#ffa481'],harmony:['Harmony','#efa8d7'],double:['Octave','#fbaf86'],
+  chop:['Chops','#ff9e82'],pluck:['Pluck','#7be7f3'],spark:['Bells','#7be7f3'],
+  pad:['Pad','#b09bfc'],chords:['Chords','#988bff'],bass:['Bass','#6ce3b6'],
+  kick:['Kick','#ff7aae'],tom:['Toms','#ff7aae'],clap:['Clap','#ffd480'],snap:['Snap','#ffd480'],
+  hat:['Hats','#b8ccff'],open:['Hats','#b8ccff'],shaker:['Shaker','#b8ccff'],
+  crash:['Cymbal','#e1a7fa'],wash:['Sweep','#d290f4'],rise:['Sweep','#d290f4']
+};
+const deskOrder=('lead harmony double halo descant chop pluck spark pad chords bloom pulse bass reese kick tom snap clap hat open shaker crash impact rise wash reverse').split(' ');
+const colour=tr=>synthTracks[tr]?.[1]||colors[family(tr)];
 const family = tr=>/^(vln|vla|vc_|basses)/.test(tr)?'strings'
   : /^(horn|trump|tromb|tuba|tpt|tbn)/.test(tr)?'brass'
   : /^(clar|flut|bassoon|oboe)/.test(tr)?'winds'
   : /^(timp|perc|marimba|glock)/.test(tr)?'percussion':'keys';
-const name=tr=>tr==='vc_solo'?'Solo cello':tr==='vln_solo'?'Solo violin':names[tr.split('_')[0]]||capital(tr.split('_')[0]);
+const name=tr=>synthTracks[tr]?.[0] || (tr==='vc_solo'?'Solo cello':tr==='vln_solo'?'Solo violin':names[tr.split('_')[0]]||capital(tr.split('_')[0]));
 const clamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x));
 const text=(id,value)=>{if($(id).textContent!==value)$(id).textContent=value;};
 const segment=(t,seq)=>clamp(seq.findLastIndex(x=>x<=t),0,seq.length-2);
@@ -53,7 +65,7 @@ export class Score {
     this.section=null;
     this.lastInfo=null;
     $('preview').hidden=!preview;
-    this.sky(-1,[]);
+    this.sky(-1,[],source.current?.electronic);
     this.update();
   }
 
@@ -91,7 +103,7 @@ export class Score {
     const k=segment(t,i.beatTimes), f=fraction(t,i.beatTimes,k);
     const d=i.intensity[k]*(1-f)+i.intensity[k+1]*f;
     $('energy').style.transform='scaleX('+d.toFixed(4)+')';
-    text('dynamic',d<.16?'pp':d<.29?'p':d<.45?'mp':d<.63?'mf':d<.82?'f':'ff');
+    text('dynamic',i.electronic?Math.round(100*d)+'%':d<.16?'pp':d<.29?'p':d<.45?'mp':d<.63?'mf':d<.82?'f':'ff');
     if (this.lastInfo!==i) {
       this.lastInfo=i;
       const instruments=new Map();
@@ -104,11 +116,13 @@ export class Score {
       for(const n of this.source.notes)if(n.t>=i.t0-.05 && n.t<stop-.05)append(n.track);
       if(!this.preview)for(const n of this.source.queue)if(n.type==='note' && n.t<stop-.05)append(n.track);
       this.legend.clear();
-      $('orchestra').replaceChildren(...Array.from(instruments,([title,tr])=>{
+      const desks=[...instruments];
+      if(i.electronic)desks.sort((a,b)=>deskOrder.indexOf(a[1])-deskOrder.indexOf(b[1]));
+      $('orchestra').replaceChildren(...desks.map(([title,tr])=>{
         const part=document.createElement('span');
         part.className='part';
         const pin=document.createElement('i');
-        pin.style.color=colors[family(tr)];
+        pin.style.color=colour(tr);
         part.append(pin,title);
         this.legend.set(title,part);
         return part;
@@ -123,7 +137,7 @@ export class Score {
   paint(){
     const {w,h,ctx:c,source:s,preview}=this;
     if (!s || !w || !h || !s.current)return;
-    const t=s.now;
+    const t=s.now, synth=s.current.electronic;
     const past=preview ? 0 : Math.min(w*.35/(w<440?32:47),Math.max(0,t-s.origin));
     const speed=preview ? (w-16)/this.previewWindow():w<440?32:47;
     const cursor=8+past*speed;
@@ -136,11 +150,11 @@ export class Score {
       if(e.type!=='note' || e.t>t1 || e.t<t0)continue;
       visible.push({...e,dyn:Array.isArray(e.dyn)?e.dyn[0][1]:e.dyn});
     }
-    const floor=preview?Math.min(45,...visible.map(n=>n.pitch))-3:25;
-    const top=preview?Math.max(77,...visible.map(n=>n.pitch))+3:93;
+    const floor=synth?12:preview?Math.min(45,...visible.map(n=>n.pitch))-3:25;
+    const top=synth?94:preview?Math.max(77,...visible.map(n=>n.pitch))+3:93;
     const y=p=>h-11-((clamp(p,floor,top)-floor)/(top-floor))*(h-22);
     c.clearRect(0,0,w,h);
-    c.fillStyle='#111b27';
+    c.fillStyle=synth?'#171a2c':'#111b27';
     c.fillRect(0,0,w,h);
     c.fillStyle='#c9d9ed10';
     for(let p=24;p<=96;p+=12)if(p>floor&&p<top)c.fillRect(0,Math.floor(y(p)),w,1);
@@ -154,12 +168,13 @@ export class Score {
         if(bar){c.fillStyle='#ceddf253'; c.fillRect(Math.floor(x),0,1,5);}
       }
     }
+    if(synth)visible.sort((a,b)=>Number(a.track==='lead'||a.track==='chop')-Number(b.track==='lead'||b.track==='chop'));
     for(const n of visible){
       const x=at(n.t), py=y(n.pitch), end=at(n.t+n.dur);
       const active=!preview && x<=cursor && end>=cursor;
       const width=Math.max(2.8,end-x-1.3);
-      const size=clamp(h/42,2.5,3.8)*(n.primary?1.3:1);
-      c.fillStyle=colors[family(n.track)];
+      const size=clamp(h/42,2.5,3.8)*(n.primary||synth&&(n.track==='lead'||n.track==='chop'||n.pitch<28)?1.3:1);
+      c.fillStyle=colour(n.track);
       c.globalAlpha=active?1:preview?.68+n.dyn*.31:x>cursor?.45+n.dyn*.37:.24;
       if(active){c.shadowBlur=8;c.shadowColor=c.fillStyle;}
       c.beginPath();
@@ -174,10 +189,10 @@ export class Score {
     c.globalAlpha=1;
     if(!preview){
       c.fillStyle='#09101a4a'; c.fillRect(0,0,cursor,h);
-      c.fillStyle='#ffdfaa';
+      c.fillStyle=synth?'#9af8ff':'#ffdfaa';
       c.fillRect(cursor-.65,0,1.3,h);
       c.beginPath();c.moveTo(cursor-4,0);c.lineTo(cursor+4,0);c.lineTo(cursor,5);c.fill();
-      this.sky(t,visible);
+      this.sky(t,visible,synth);
     }
   }
 }

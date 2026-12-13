@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#0a1017">
 <title>Threshold · An endless score</title>
-<meta name="description" content="A live orchestral score written in your browser. Follow the melody, see the orchestra play and explore the musical choices as they happen.">
+<meta name="description" content="A live orchestral or electronic score composed in your browser. Watch the parts and explore musical choices as they happen.">
 <link rel="icon" href="mark.svg" type="image/svg+xml">
 <link rel="preload" as="font" type="font/woff2" href="fonts/newsreader.woff2" crossorigin>
 <link rel="preload" as="font" type="font/woff2" href="fonts/dm-sans.woff2" crossorigin>
@@ -13,6 +13,8 @@
 </head>
 <body>
 <svg aria-hidden="true" class="symbols" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="ic-wave" viewBox="0 0 24 24"><path d="M2 12h3V5h5v14h5V5h4v7h3"/></symbol>
+  <symbol id="ic-bow" viewBox="0 0 24 24"><path d="M2 12c4 0 4-7 7-7s3 14 6 14 3-7 7-7M2 12c4 0 4 4 7 4s3-8 6-8 3 4 7 4"/></symbol>
   <symbol id="ic-play" viewBox="0 0 24 24"><path d="M6.6 4.3a1.3 1.3 0 0 1 2-1.1l13 7.7a1.28 1.28 0 0 1 0 2.2l-13 7.7a1.3 1.3 0 0 1-2-1.1Z" fill="currentColor" stroke="none"/></symbol>
   <symbol id="ic-pause" viewBox="0 0 24 24"><path d="M7.5 5v14m9-14v14" stroke-width="4.5" stroke-linecap="round"/></symbol>
   <symbol id="ic-random" viewBox="0 0 24 24"><path d="M3 6h2c6 0 7 12 13 12h3m-3.5-3.5L21 18l-3.5 3.5M3 18h2c2.2 0 3.7-1.5 5.1-3.5M14 9c1.4-2 2.4-3 4-3h3m-3.5-3.5L21 6l-3.5 3.5"/></symbol>
@@ -43,7 +45,11 @@
       </header>
       <div class="headline">
         <h1 id="title">Threshold</h1>
-        <p>An orchestra that composes as you listen.</p>
+        <p id="tagline">An orchestra that composes as you listen.</p>
+        <div id="modes" role="group" aria-label="Music mode">
+          <button data-mode="orchestra" aria-pressed="true"><svg aria-hidden="true"><use href="#ic-bow"/></svg>Orchestral</button>
+          <button data-mode="synth" aria-pressed="false"><svg aria-hidden="true"><use href="#ic-wave"/></svg>Synth-pop / EDM</button>
+        </div>
       </div>
       <div id="transport">
         <button id="play" aria-label="Play score" title="Play or pause (Space)">
@@ -78,7 +84,7 @@
       </div>
       <div id="form" aria-label="Form of the piece"></div>
       <div class="part-title">
-        <span class="eyebrow">Orchestra</span>
+        <span class="eyebrow" id="ensemble">Orchestra</span>
         <span class="current-harmony"><span id="chord"></span><span id="roman"></span></span>
       </div>
       <div id="ribbon">
@@ -87,7 +93,7 @@
       </div>
       <div id="orchestra" aria-label="Instruments in this phrase"></div>
       <div class="dynamics">
-        <span class="eyebrow">Dynamics</span><div class="meter"><span id="energy"></span></div><em id="dynamic"></em>
+        <span class="eyebrow" id="meter-name">Dynamics</span><div class="meter"><span id="energy"></span></div><em id="dynamic"></em>
       </div>
     </section>
     <aside id="choices" aria-labelledby="choices-title">
@@ -106,16 +112,18 @@
   <button id="close" aria-label="Close"><svg><use href="#ic-close"/></svg></button>
   <div class="eyebrow">An endless score</div>
   <h2 id="about-title">About Threshold</h2>
-  <p>Listen for the opening idea. A few notes from a piano or a single section of the orchestra can grow into an eight-bar theme. A second voice may answer it, the harmony may turn, or the tune may come back in octaves at the climax.</p>
+  <p class="synth-only">Listen for a little figure in the plucked keys. The bass slips between the kicks and a lead turns a two-bar idea into a hook. Listen for it again when the chorus opens up.</p>
+  <p class="orchestra-only">Listen for the opening idea. A few notes from a piano or a single section of the orchestra can grow into an eight-bar theme. A second voice may answer it, the harmony may turn, or the tune may come back in octaves at the climax.</p>
   <p>Your browser plans the shape of each piece, then writes the parts a few phrases ahead. The lines on the score show pitch and duration. The bright line marks the sound you hear now.</p>
   <p>Open a composer’s choice to see what else could have happened. The percentages show the weights of the original draw. Some ideas are tried several times before the composer picks the best fit.</p>
-  <p><b>Copy link</b> saves this stream’s starting point. <b>New stream</b> gives the orchestra a fresh set of ideas. Once a piece ends, the next begins automatically.</p>
+  <p>Switch between <b>Orchestral</b> and <b>Synth-pop / EDM</b> to start a new score with the same stream number. <b>Copy link</b> saves the mode and starting point. <b>New stream</b> gives you fresh music in the same mode. Each piece leads into the next.</p>
   <div id="keys"><kbd>Space</kbd> Play or pause <kbd>N</kbd> New stream <kbd>M</kbd> Mute <kbd>F</kbd> Focus</div>
-  <h3>Instruments and influences</h3>
+  <h3>Electronic instruments</h3>
+  <p class="fine">The synths borrow their attack from plucked strings and their changing tone from sung vowels. The drums blend electronic hits with alternating recordings of hands, sticks and cymbals. Each kick dips the bass and chords so they swell back into the offbeat. Tempos range from 110 to 138 bpm. <a href="synth-credits.txt">Electronic recording credits</a></p>
+  <h3>Orchestral recordings</h3>
   <p class="fine">The strings alternate between soloists and full sections. A quiet line can pass from one player to another before the whole section takes up the theme.</p>
-  <p class="fine">Recordings from <a href="https://zenodo.org/records/3685367">IRCAM’s TinySOL</a> by Cella, Ghisi, Lostanlen, Lévy, Fineberg and Maresz (<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>), the <a href="https://versilian-studios.com/vsco-community/">Versilian Studios Chamber Orchestra 2 CE</a>, the <a href="https://versilian-studios.com/vcsl/">Versilian Community Sample Library</a> and <a href="https://github.com/sfzinstruments/karoryfer-bigcat.cello">Karoryfer × bigcat cello</a> played by Kamila Borowiak (CC0).</p>
-  <p class="fine">Piano from Alexander Holm’s <a href="https://freepats.zenvoid.org/Piano/acoustic-grand-piano.html">Salamander Grand Piano</a> (<a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a>). Recordings were edited, retuned, layered and encoded for the browser. <a href="samples/credits.txt">Full recording credits</a></p>
-  <p class="fine">Inspired by Mychael Danna, Philip Glass and Hans Zimmer. Set in <a href="fonts/newsreader-OFL.txt">Newsreader</a> and <a href="fonts/dmsans-OFL.txt">DM Sans</a>.</p>
+  <p class="fine">The orchestra uses TinySOL, VSCO 2, VCSL, solo cello and grand piano recordings. The samples were edited, tuned and layered for browser playback. <a href="samples/credits.txt">Full recording credits and licenses</a></p>
+  <p class="fine">Set in <a href="fonts/newsreader-OFL.txt">Newsreader</a> and <a href="fonts/dmsans-OFL.txt">DM Sans</a>.</p>
 </dialog>
 <dialog id="copydialog" aria-labelledby="copylabel">
   <button id="closecopy" aria-label="Close"><svg><use href="#ic-close"/></svg></button>

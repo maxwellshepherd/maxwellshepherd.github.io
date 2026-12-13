@@ -1,0 +1,602 @@
+// A piece is planned in scale degrees. Each call to next performs four bars
+// of it. All durations in the writing routines are sixteenths, including rests.
+export function randomSource(seed) {
+  let s=seed>>>0;
+  return ()=>{
+    let x=s=(s+0x6d2b79f5)>>>0;
+    x=Math.imul(x^(x>>>15),x|1);
+    x^=x+Math.imul(x^(x>>>7),x|61);
+    return ((x^(x>>>14))>>>0)/4294967296;
+  };
+}
+const mod=(x,n)=>(x%n+n)%n;
+const clamp=(x,a,b)=>Math.min(b,Math.max(a,x));
+const seq=(n,fn)=>Array.from({length:n},(_,i)=>fn(i));
+const scale=[0,2,4,5,7,9,11];
+const step=d=>scale[mod(d,7)]+12*Math.floor(d/7);
+const sharp='C C# D D# E F F# G G# A A# B'.split(' ');
+const flat='C Db D Eb E F Gb G Ab A Bb B'.split(' ');
+const degree=(ch,d)=>mod(d-ch,7);
+const triad=(ch,d)=>[0,2,4].includes(degree(ch,d));
+const closest=(list,p)=>list.reduce((a,b)=>Math.abs(p-b)<Math.abs(p-a)?b:a);
+const major=['I','ii','iii','IV','V','vi'];
+const minor=['III','iv','v','VI','VII','i'];
+const palette=[
+  {name:'Glass plucks and a singing lead',bpm:[112,116,118,120,122,124,126],swing:.012},
+  {name:'Wide saws and a bouncing bass',bpm:[122,124,126,128,130,132,136,138],swing:.006},
+  {name:'Analog strings and a pulsing bass',bpm:[110,112,115,118,120,123,126,128],swing:.008},
+  {name:'Clipped chords and a broken beat',bpm:[110,112,114,116,120,122,124,126],swing:.065}
+];
+// One-character internal chord numbers use the relative major, even in minor.
+// The chorus chooses its own loop. The middle eight gives the bass a new route.
+const minorLoops=['6415','6145','6451','4655','4165','4516','6425','6154','4566','6435','6645','4615'];
+const majorLoops=['1564','4156','1645','4516','5164','6415','1456','4165','6251','2516'];
+const lifts=['2455','4455','4265','4565','2165','4453','2415'];
+const bridges=['2465','4365','2145','2645','4636','2566'];
+const forms=[
+  ['intro4','verse8','lift4','chorus8','refrain8','verse8','lift8','chorus8','break8','finale16','outro4'],
+  ['intro4','verse8','lift8','chorus8','drop8','verse8','lift4','chorus8','bridge8','finale8','drop8','outro4'],
+  ['intro4','verse8','chorus8','refrain8','bridge8','verse8','lift4','chorus8','drop8','finale8','outro4'],
+  ['intro4','verse8','lift4','drop8','chorus8','break8','lift4','drop8','bridge8','finale8','outro4']
+];
+const shapeNames=['A refrain after the chorus','A chorus into a drop','An early chorus','A drop before the chorus'];
+const gridNames=['Upbeats in pairs','Long note on the downbeat','A late entrance','Pushing ahead','Short calls','Quick pickup','A stop and a skip','A long first breath'];
+// Attack, time to release. Alignment with a strong beat is a property of
+// the phrase, not a random decision for each note.
+const grids=[
+  [[0,3],[3,2],[6,5],[12,2],[14,6],[21,2],[24,2],[26,4]],
+  [[0,6],[6,2],[9,2],[12,2],[14,2],[16,5],[22,2],[24,6]],
+  [[2,2],[4,2],[6,4],[10,2],[12,5],[18,2],[20,2],[23,5]],
+  [[0,2],[2,2],[4,3],[7,5],[14,2],[16,3],[19,3],[22,6]],
+  [[0,2],[3,2],[6,4],[11,2],[14,4],[20,2],[23,2],[26,4]],
+  [[0,1],[1,2],[4,5],[10,2],[12,3],[16,3],[19,2],[22,7]],
+  [[0,3],[4,3],[7,4],[13,1],[14,2],[17,2],[20,3],[24,5]],
+  [[0,7],[8,2],[10,2],[12,3],[16,2],[18,2],[20,2],[22,7]]
+];
+const contours=[
+  [0,0,2,1,0,-2,-1,0],[0,1,3,2,1,0,-1,-2],[0,-1,-2,-1,2,2,1,0],
+  [0,2,3,2,0,-1,0,2],[0,0,-1,-2,-4,-3,-2,-2],[0,-2,0,3,2,1,0,-1],
+  [0,1,0,-2,-2,0,1,0],[0,-1,0,2,4,2,1,0],[0,2,0,2,3,2,0,-2]
+];
+const contourNames=['A repeated note leaps up','A rise and a long descent','A dip before the leap','Two climbing phrases','Falls in small steps','Two wide jumps','Circles the first note','A high arch','An insistent two-note call'];
+const arpPaths=[
+  [0,2,3,2,1,2,3,2],[0,2,1,3,2,1,2,1],[1,3,2,1,3,2,1,2],
+  [0,1,2,3,2,1,3,2],[2,1,0,2,1,0,1,3],[0,3,1,2,3,1,2,3]
+];
+const arpNames=['Two peaks over one chord','A low note and a high reply','A figure in threes','A climb and a turn','A falling ripple','Octaves with inner steps'];
+const gates=[
+  [1,.36,.63,.79,.28,.7,.92,.42],
+  [.18,.79,1,.32,.28,.65,.88,.27],
+  [.84,.23,.48,1,.24,.47,.89,.2,.49,.88,.25,.55,.9,.5,.65,.42]
+];
+const bassNames=['Notes between the kicks','A long bass pulse','A syncopated bounce','Alternating octaves','A broken octave figure'];
+const bassLines=[
+  [[0,1.7],[2,1.7],[6,1.7],[10,1.7],[14,1.7]],
+  [[0,5.6],[6,1.6],[8,5.5],[14,1.65,12]],
+  [[0,2.7],[3,2.5],[6,1.65],[8,2.45],[11,2],[14,1.55,12]],
+  [[0,1.7],[2,1.5,12],[4,1.7],[6,1.6,12],[8,1.7],[10,1.4,12],[12,1.6],[14,1.65,12]],
+  [[0,2.5],[3,1.5,12],[6,1.9],[9,1.4,12],[11,2.4],[14,1.5,7]]
+];
+const textureNames=['A lone pluck with stereo echoes','A pluck over a soft chord','A bass pulse under plucked keys','A muted beat and keys'];
+const leadNames=['A breathy vowel','A bright stack of saws','A sliding pulse wave','A chopped vowel'];
+const energies={intro:.26,verse:.52,lift:.68,chorus:.89,refrain:.86,break:.32,drop:.94,bridge:.45,finale:.98,outro:.35};
+const high=s=>['chorus','refrain','drop','finale'].includes(s);
+const quiet=s=>['intro','break','bridge','outro'].includes(s);
+
+export class SynthComposer {
+  constructor(seed){
+    this.random=randomSource(seed);
+    this.piece=0; this.time=.3;
+  }
+  pick(a){return a[Math.floor(this.random()*a.length)];}
+  draw(at,level,label,items,weights){
+    const sum=items.reduce((s,_,i)=>s+(weights?.[i]??1),0);
+    const options=items.map((name,i)=>({name,p:(weights?.[i]??1)/sum}));
+    let p=this.random(), chosen=options.findIndex(o=>(p-=o.p)<0);
+    if(chosen<0)chosen=items.length-1;
+    const d={t:at,level,label,options,chosen};
+    this.decisions.push(d);
+    return chosen;
+  }
+  startPiece(){
+    this.piece++;
+    const t=this.time;
+    const other=[5,3,2,2];
+    if(this.voice)other[this.voice.style]*=.22;
+    const style=this.draw(t,'layer','Sound',palette.map(p=>p.name),other);
+    const bank=palette[style];
+    this.bpm=bank.bpm[this.draw(t,'piece','Tempo',bank.bpm.map(b=>b+' bpm'))];
+    this.unit=15/this.bpm;
+    this.swing=bank.swing*(.75+.46*this.random());
+    const keys=[60,62,63,65,67,68,69,70,71];
+    const majorKey=keys[this.draw(t,'piece','Parent scale',keys.map(k=>([63,65,68,70].includes(k)?flat:sharp)[k%12]+' major'))];
+    this.root=majorKey>65?majorKey-12:majorKey;
+    this.names=[63,65,68,70].includes(majorKey)?flat:sharp;
+    this.minor=this.draw(t,'piece','Tonal centre',['Minor','Major'],style===2?[6,1]:style===3?[1,1]:[3,1])===0;
+    this.key=this.names[(this.root+(this.minor?9:0))%12];
+    this.voice={style,
+      lead:this.draw(t,'layer','Lead tone',leadNames,[[7,1,2,1],[2,5,2,2],[2,2,7,1],[2,1,2,6]][style]),
+      arp:this.draw(t,'pattern','Pluck pattern',arpNames),
+      bass:this.pick([[1,2,1,0],[0,2,0,1],[3,1,3,2],[4,2,4,0]][style]),
+      intro:this.draw(t,'layer','Opening',textureNames,[[5,4,1,1],[2,2,3,2],[1,3,3,2],[1,1,3,5]][style]),
+      chord:this.pick([[0,0,2],[1,2,0],[0,2],[3,3,1]][style]),
+      snare:this.pick(style===2?[1,1,0]:[0,0,1]),hat:this.pick([0,1,2]),
+      air:.8+this.random()*.39
+    };
+    const f=this.draw(t,'section','Song form',shapeNames,style===1?[1,5,1,3]:[5,3,3,1]);
+    this.plan=forms[f].map(item=>({name:item.replace(/\d/g,''),bars:parseInt(item.match(/\d+/)[0])}));
+    this.index=0;this.bar=0;
+    const loops=this.minor?minorLoops:majorLoops;
+    const label=l=>[...l].map(c=>this.harmony(+c-1).name).join(' · ');
+    this.verse=loops[this.draw(t,'harmony','Opening progression',loops.map(label))];
+    this.chorus=this.random()<.28?this.verse:this.pick(loops.filter(l=>l[0]!==this.verse[0]));
+    this.lift=this.pick(lifts);this.bridge=this.pick(bridges);
+    this.color=this.pick([0,1,1,2,3]);
+    this.previous=null;
+    const hookBar=this.plan.slice(0,this.plan.findIndex(p=>high(p.name))).reduce((sum,p)=>sum+p.bars,0);
+    const hookLag=this.unit*16*hookBar;
+    this.shape=this.draw(t+hookLag,'motif','Shape of the hook',contourNames);
+    this.grid=this.draw(t+hookLag,'motif','Phrasing',gridNames);
+    // Keep the same hook in memory while the arrangement changes around it.
+    this.hook=this.melody(this.chorus,this.grid,this.shape,72);
+    this.song=this.melody(this.verse,this.pick([2,7,5,3,0]),this.pick(contours.map((_,i)=>i)),66,true);
+    this.rise=this.melody(this.lift,this.pick([4,5,6]),this.pick([1,3,7]),70,false,true);
+    this.middle=this.melody(this.bridge,7,this.pick([0,4,5]),68,true);
+    this.outro=this.pick(['echo','hold']);
+    this.decorate=randomSource(Math.floor(this.random()*0xffffffff));
+    // Keep the principal rhythm recognisable. Vary how the four two-bar
+    // phrases leave room for a breath, and connect identical held pitches.
+    this.sing(this.hook,false);this.sing(this.song,true);
+    this.sing(this.rise,false);this.sing(this.middle,true);
+  }
+  sing(line,sparse){
+    for(let i=0;i<line.length;i++){
+      const note=line[i], after=line[i+1];
+      if(!after)break;
+      const gap=after.start-note.start;
+      if(note.j===7)continue;
+      if(note.pitch===after.pitch && note.j>0 && gap<=4 && this.decorate()<.65){
+        note.len=gap+after.len;
+        line.splice(i+1,1);
+      }else if(note.j===4 && !sparse && note.len<=3 && gap<=4 && this.decorate()<.46){
+        note.len=gap+after.len-.45;
+        line.splice(i+1,1);
+      }else if(note.j===2 && !sparse && note.len>2){
+        note.len-=.72;
+      }
+      if(note.j===0&&sparse&&note.len>6)note.len-=1.25;
+      note.len=Math.min(note.len,9.6);
+    }
+  }
+  harmony(ch){
+    const isMinor=[1,2,5].includes(ch);
+    return {ch,name:this.names[(this.root+step(ch))%12]+(isMinor?'m':''),num:(this.minor?minor:major)[ch]};
+  }
+  // Fit repeated two-bar calls to changing chords. Long accents earn the
+  // strongest pull to a chord tone. A short unaccented step can pass through.
+  melody(loop,grid,shape,centre,sparse=false,climb=false){
+    const result=[];
+    const candidate=contours[shape];
+    const alt=this.pick(contours.filter(a=>a!==candidate));
+    const other=this.pick(grids.filter(g=>g!==grids[grid]));
+    for(let pair=0;pair<4;pair++){
+      const ch=[+loop[(pair%2)*2]-1,+loop[(pair%2)*2+1]-1];
+      const pattern=pair===2?alt:candidate;
+      const rhythm=pair===2?other:grids[grid];
+      const notes=[];
+      for(let j=0;j<8;j++){
+        if(sparse && (j===1 || j===6 || (pair===2 && j===4)))continue;
+        const [start,len]=rhythm[j];
+        let end=start+len;
+        if(sparse && (j===0||j===5))end=rhythm[j+1][0]+rhythm[j+1][1];
+        const length=end-start;
+        const target=pattern[j]+(pair===3 && j>4?-1:0);
+        notes.push({start,len:length,target,j,ch:ch[start>=16 || start+length*.56>=16?1:0]});
+      }
+      let best=Infinity, winner;
+      for(let attempt=0;attempt<52;attempt++){
+        let prev;
+        const target=centre+(climb?pair*1.35-2:pair===2?2:pair===3?-1:0);
+        const mean=notes.reduce((s,n)=>s+n.target,0)/notes.length;
+        const anchor=Math.round((target-this.root)*7/12-mean)+this.pick([-2,-1,0,0,1,2]);
+        let cost=0;
+        const test=notes.map(({start,len,target:delta,j,ch:root},k)=>{
+          let d=anchor+delta;
+          if(pair===1||pair===3){
+            const template=result.find(q=>q.j===j).degree;
+            if(j<4 || this.random()<.28)d=template;
+          }
+          const strong=len>=4 || start%4===0 || k===notes.length-1;
+          if(!triad(root,d) && (strong || this.random()<.34)){
+            const choices=[d-1,d+1].filter(q=>triad(root,q));
+            const original=degree(root,d);
+            if(choices.length && (original===3 || original===5 || this.random()<.72))d=this.pick(choices);
+          }
+          const diff=degree(root,d),pitch=this.root+step(d);
+          if(!triad(root,d))cost+=([3,5].includes(diff)?1.35:.5)*(strong?2:.5);
+          cost+=Math.abs(target-pitch)*.18 + Math.max(0,Math.abs(target-pitch)-7)*2;
+          if(prev){
+            const gap=d-prev.degree, intended=delta-prev.delta;
+            cost+=Math.abs(gap-intended)*.7+Math.max(0,Math.abs(gap)-3)*1.7;
+            if(!gap && intended)cost+=.8;
+          }
+          if(pair===3 && j===7 && ![0,2,4,5].includes(mod(d,7)))cost+=2;
+          prev={start:start+32*pair,len,pitch,degree:d,delta,j};
+          return prev;
+        });
+        const unique=new Set(test.map(n=>n.pitch)).size;
+        if(unique<4)cost+=2*(4-unique);
+        if(cost<best){best=cost;winner=test;}
+      }
+      result.push(...winner);
+    }
+    return result;
+  }
+  // Closest inversion of an open chord, avoiding a stack of low thirds.
+  voices(root){
+    const pitches=seq(36,i=>i-12).filter(d=>triad(root,d)).map(d=>this.root+step(d));
+    const near=this.previous||[50,56,61,67];
+    const options=[];
+    for(let i=0;i<pitches.length-4;i++){
+      for(const jumps of [[0,1,2,3],[0,2,3,4],[0,1,3,5]]){
+        const v=jumps.map(j=>pitches[i+j]);
+        if(v[0]<45||v[3]>74||v[3]<60)continue;
+        const score=v.reduce((s,p,k)=>s+Math.abs(p-near[k])+.42*Math.abs(p-[50,56,61,67][k]),0);
+        options.push({v,score:score+this.random()*3+(v[1]<54 && v[1]-v[0]<5?5:0)});
+      }
+    }
+    this.previous=options.sort((a,b)=>a.score-b.score)[0].v;
+    return this.previous;
+  }
+  // Keep the tune but give the last return its own bass route. Test a
+  // relative chord a third away, preserving both common tones. A held
+  // fourth or a minor ninth against the new bass disqualifies the change.
+  substitute(k,original,previous){
+    const start=(this.bar%8)*16+k;
+    const mel=this.hook.filter(n=>n.start<start+16 && n.start+n.len>start);
+    const choices=[original], weights=[1];
+    for(const d of [-2,2]){
+      const root=mod(original+d,7);
+      if(root===6 || root===previous)continue;
+      let fit=0;
+      for(const n of mel){
+        const time=Math.min(start+16,n.start+n.len)-Math.max(start,n.start);
+        const interval=mod(step(n.degree)-step(root),12);
+        if(time>2 && [1,5,6,8].includes(interval)){fit=-100;break;}
+        fit+=time*(triad(root,n.degree)?1:-.67);
+      }
+      if(fit>2){choices.push(root);weights.push(1+fit*.19);}
+    }
+    if(choices.length<2)return original;
+    const names=choices.map((n,i)=>(i?'Move to ':'Keep ')+this.harmony(n).name);
+    return choices[this.draw(this.time+k*this.unit,'harmony','Under the same melody',names,weights)];
+  }
+  next(){
+    this.decisions=[];
+    if(!this.plan || this.index===this.plan.length)this.startPiece();
+    const {name:s,bars}=this.plan[this.index];
+    const next=this.plan[this.index+1]?.name;
+    const start=this.time, u=this.unit, end=start+64*u;
+    const loop=({chorus:this.chorus,drop:this.chorus,refrain:this.chorus,finale:this.chorus,
+      lift:this.lift,break:this.bridge,bridge:this.bridge})[s]||this.verse;
+    const first=this.bar===0,last=this.bar+4===bars;
+    const repeat=this.plan.slice(0,this.index).some(p=>p.name===s);
+    const loud=high(s), soft=quiet(s), style=this.voice.style;
+    const head=s==='intro', tail=s==='outro', rise=s==='lift', chopped=s==='drop'||s==='refrain';
+    const finale=s==='finale';
+    const lastHook=finale&&this.bar>=bars-8;
+    const gathering=finale&&!lastHook;
+    const thinBar=finale&&first;
+    const energy=energies[s]-(s==='verse'&&!repeat?.09:gathering?.18:0);
+    const texture=this.voice.intro;
+    const drums=loud||s==='verse'||rise||head&&texture===3||s==='bridge'&&!first;
+    const bass=drums||head&&texture===2||s==='break'&&!first;
+    const half=soft || s==='verse'&&!repeat&&first&&style!==1;
+    const wait=last && (rise || high(next) && !loud || loud && quiet(next));
+    const cut=tail?57:wait?[58,60,62][this.draw(start+48*u,'section','Last bar',
+      ['A beat and a half of space','Leave the last beat open','A short breath before the change'],[1,2,1])]:64;
+    const flourish=last && (loud||rise||next==='lift'||head);
+    const time=step=>start+u*step;
+    const events=[];
+    const note=(track,k,len,pitch,dyn,params={})=>{
+      if(k>=cut || len<=0)return;
+      const shift=k%2===1?this.swing:0;
+      const dur=Math.min(len,cut-k-shift)*u;
+      if(dur<.012)return;
+      const ev={type:'note',track,pitch,t:time(k+shift),dur,dyn:clamp(dyn,.01,1),bpm:this.bpm,style,...params};
+      events.push(ev);
+    };
+    const fact=(k,level,label,value)=>this.draw(time(k),level,label,[value]);
+    const full=lastHook||s==='chorus'&&repeat;
+    let arpMode=(head||tail)?0:chopped?2:rise?0:soft?1:loud?this.pick([0,1,2]):first?1:0;
+    if(s==='break' && first)arpMode=2;
+    const pad=(!head||texture===1||texture===3)&&(!tail||this.outro==='hold')&&(s!=='drop'||!first);
+    const stab=loud && (this.voice.chord!==0 || chopped || full)||style===3 && drums;
+    const bassLine=style===3&&!loud?4:half?1:this.voice.bass;
+    const openingVerse=s==='verse'&&first&&!repeat;
+    const turning=s==='verse'&&first&&repeat;
+    const passage=thinBar||turning;
+    const heavy=loud||s==='verse'&&!first||rise||s==='bridge'&&!first;
+    const stack=loud && !(chopped&&first) && !gathering;
+    const stutter=chopped||loud&&(style===1||style===3);
+    const liftGap=rise&&last&&this.voice.arp%2===0;
+    const fill=(flourish || gathering&&this.bar===4) && drums;
+    const response=loud&&!chopped?this.draw(time(16),'motif','Answer to the hook',
+      ['An echo on the high keys','A low synth reply','Let the lead ring out'],full?[4,4,1]:[3,2,3]):2;
+    const arch=heavy?this.draw(time(liftGap?32:8),'layer','Bass filter',
+      ['Long open sweeps','Pulses between kicks','A clipped bass figure'],chopped?[1,3,5]:loud?[3,5,2]:[5,3,1]):0;
+    const moving=(style===0||style===1)&&((loud&&!gathering)||s==='verse'&&!first||rise&&last);
+    const breakBeat=drums && !head && !half && !rise?this.draw(time(40),'pattern','Turnaround',
+      ['Stay on the beat','A double kick','Leave a gap for the snare'],loud?[6,3,1]:[4,3,2]):0;
+    if(first && !head){
+      const parts={verse:repeat?'The verse returns with a busier rhythm':'The lead answers the opening figure',
+        lift:'The chords climb towards the hook', chorus:repeat?'The hook returns in layers':'The hook comes forward',
+        refrain:'The hook breaks into short echoes',drop:'The bass comes forward under a chopped lead',
+        break:'The kick drops out',bridge:'A new chord sequence opens up space',finale:'The hook returns over a quieter downbeat',
+        outro:'The opening pluck plays us out'};
+      fact(0,'section','Arrangement',parts[s]);
+    }
+    if(lastHook&&this.bar===bars-8)fact(4,'section','Last eight bars','The bass and upper harmonies open up');
+    if(heavy)fact(liftGap?32:8,'layer','Bass colour',loud?'A wide detuned bass opens above the sub':'A second bass voice fades in');
+    if(moving)fact(20,'pattern','Sixteenths','The upper voices trade accents across the stereo field');
+    if(stack)fact(24,'layer','Upper register',stutter?'The chord swells between the kicks':'Sustained saw waves widen the chord');
+    if(bass && (!head||texture===2))fact(liftGap?32:0,'pattern','Bass rhythm',bassNames[bassLine]);
+    if(pad && !head)fact(16,'layer','Chords',stab?'Short chords cut across the sustained notes':'The pad moves to the nearest inversion');
+    if(!head && !tail)fact(32,'motif','Melodic reply',chopped?'A fragment of the hook repeats':rise?'The phrase rises':first?'The opening rhythm gets a different ending':'The melody turns back to the first phrase');
+    const barTimes=seq(5,k=>time(16*k)),beatTimes=seq(17,k=>time(4*k));
+    const chords=[];
+    const addColor=(root,chord)=>{
+      if(this.color===0 || root===2 || (style===2 && !soft))return [];
+      const seventh=this.color===2 && root!==4 || root===5&&this.color===1;
+      const d=seventh?root+6:root+1;
+      const pitch=closest(seq(4,i=>this.root+step(d)+12*(i-2)),65);
+      chord.name+=seventh?([0,3].includes(root)?'maj7':'7'):'add9';
+      return [pitch];
+    };
+    for(let b=0;b<4;b++){
+      const k=16*b;
+      let root=+loop[b]-1;
+      if(tail&&b===3)root=this.minor?5:0;
+      if(lastHook && (b===1||b===2||b===3&&last))root=this.substitute(k,root,chords[b-1].ch);
+      const ch=this.harmony(root);
+      ch.t=time(k);chords.push(ch);
+      const v=this.voices(root);
+      const bassPitch=mod(this.root+step(root)-28,12)+28;
+      const color=pad?addColor(root,ch):[];
+      const open=passage&&b<2?.46+.23*b:rise?(this.bar+b+1)/bars:tail?1-b*.25:head?.65+b*.1:1;
+      const bright=this.voice.air*open*(openingVerse?.65:style===2?.85:1);
+      if(k===32 && !tail)fact(k,'harmony','Third chord',ch.name);
+      if(pad){
+        const level=(loud?stab?.62:.83:head?.46:soft?.65:rise?.69:openingVerse?.34:.51);
+        const pitches=v.concat(color);
+        for(const [j,p] of pitches.entries()){
+          note('pad',k,15.85,p,level*(j===4?.56:j===3?.88:1),{bright:bright*(loud?1.25:soft?.6:.85),pan:(j%2?1:-1)*.12});
+        }
+      }
+      if(heavy && !(rise && last && b===3) && !(liftGap && b<2)){
+        const weight=loud?(chopped?1:gathering?.65:.94):.46;
+        const sweep=bright*(chopped?1.49:loud?1.2:.67);
+        const slide=b?mod(bassPitch-chords[b-1].bass+6,12)-6:0;
+        const shapes=arch===2 ? (b%2?[[0,5.4],[6,4.7],[12,3.5]]:[[0,3.4],[4,6.8],[11.5,3.8]]) : [[0,15.84]];
+        for(const [pos,len] of shapes){
+          note('reese',k+pos,len,bassPitch,weight,{bright:sweep,slide:pos===0?slide:0,arch});
+        }
+      }
+      ch.bass=bassPitch;
+      if(stack){
+        const voicing=v.slice(1).map(p=>p<60?p+12:p);
+        const tones=[...new Set(voicing)];
+        for(const [j,p] of tones.entries()){
+          const level=(full?.76:.64)*(j===2?.92:1);
+          const spans=stutter?[[0,6.7],[8,3.15],[11,4.68]]:[[0,15.85]];
+          for(const [pos,len] of spans)note('bloom',k+pos,len,p,level,{bright:bright*(full?1.3:1)});
+        }
+      }
+      if(moving){
+        const top=v[3],inner=v[2];
+        const pattern=gates[this.voice.arp%3];
+        for(const [idx,base] of [inner,top].entries()){
+          const p=base<64?base+12:base;
+          const gate=idx?pattern:pattern.slice(3).concat(pattern.slice(0,3));
+          note('pulse',k,15.82,p,(loud?.83:rise?.68:.49)*(idx?1:.74),
+            {bright:bright*(rise?1:.88),pan:idx?-.57:.57,gate});
+        }
+      }
+      if(stab && !(passage&&b===0) && !(gathering&&b%2===0)){
+        const strokes=[
+          [[0,5],[6,4],[12,3]],[[2,1.75],[6,1.75],[10,1.8],[14,1.9]],
+          [[0,2.7],[3,2.6],[6,5.5],[12,3.6]],[[0,1.6],[3,2],[7,1.1],[10,1.6],[14,1.4]]
+        ][this.voice.chord];
+        for(const [pos,len] of strokes)for(const p of v.slice(1))note('chords',k+pos,len,p,(loud?.8:.56)*(pos%2?.85:1),{bright});
+      }
+      if(arpMode!==2 || turning&&b<2){
+        const indices=arpPaths[this.voice.arp];
+        const options=seq(27,i=>i-5).filter(d=>triad(root,d)).map(d=>this.root+step(d)).filter(p=>p>=62 && p<=86);
+        const tones=options.slice(0,4);
+        const steps=style===2 || rise&&b>1 ? 16:8;
+        for(let j=0;j<steps;j++){
+          const g=j*16/steps;
+          if(steps===8 && style===0 && (this.voice.arp%3===1?g===2||g===10:this.voice.arp%3===2?g===6:g===12))continue;
+          if(steps===8 && style===3 && g%6===4)continue;
+          if(arpMode===1 && (g%4===0 || b%2===1 && g<8))continue;
+          if(tail&&b===3 || head&&b===3&&g>10)continue;
+          const p=tones[indices[j%8]]+(style===0 && this.voice.arp%2 && tones[3]<75?12:0);
+          const gain=(head?.99:tail?.78:loud?.46:soft?.68:rise?.6:.52)*(j%3===0?1:.79);
+          note('pluck',k+g,steps===8?1.6:1.1,p,gain*(.94+.1*this.random()),{pan:[-.38,.52,.18,-.54,.22,-.24,.44,-.21][j%8],bright});
+        }
+      }
+      if(bass && !(rise&&last&&b===3) && !(liftGap&&b<2)){
+        let line=bassLines[bassLine];
+        if((half || passage&&b<2) && style!==3)line=b%2?[[0,11],[12,3.7]]:[[0,13.8]];
+        if(loud&&style===0&&bassLine===1&&(b%2||chopped))line=bassLines[2];
+        for(const [pos,len,extra=0] of line){
+          if(fill && b===3 && pos>=12)continue;
+          const walk=b===3&&pos>=14&&!extra && this.random()<.52;
+          const direction=+loop[0]-1>root?1:-1;
+          const p=walk?bassPitch+step(root+direction)-step(root):bassPitch+extra;
+          note('bass',k+pos,len,p,(half?.84:.98)*(extra?.78:1),{bright:(half?.44:rise?.75:1)*bright,oct:!!extra});
+        }
+      }
+      const hit=(track,pos,pitch,dyn,len=.85,params={})=>{
+        // A slightly late backbeat behind a locked kick. Hats alternate
+        // sides of the grid. All offsets belong to the stream seed.
+        const dt=track==='kick'?0:track==='clap'||track==='snap'?.045:.013;
+        const jitter=track==='kick'?0:(this.decorate()-.5)*.043;
+        const tick=Math.max(0,k+pos+dt+jitter+(pos%2?this.swing:0));
+        note(track,tick,len,pitch,dyn,params);
+      };
+      if(drums){
+        let kick=style===3 && !loud ? (b%2?[0,3,7,10]:[0,6,10]) : [0,4,8,12];
+        if(half && style!==3)kick=style===2?[0,4,8,12]:[0,8];
+        if(style===3&&loud && b%2===1)kick=[0,4,7,10,12];
+        if(passage&&b===0)kick=thinBar?[0]:[0,10];
+        if(passage&&b===1)kick=[0,6,8,12];
+        if(rise && b===3&&last)kick=[0,4];
+        if(liftGap&&b<2)kick=[];
+        if(openingVerse&&style===1)kick=b%2?[0,6,10]:[0,8];
+        if(b===2&&breakBeat===1)kick.push(14);
+        if(b===2&&breakBeat===2)kick=kick.filter(pos=>pos<11);
+        for(const pos of kick)hit('kick',pos,16,head?.64:half?.81:pos%4?.7:loud?1:.91,1.8,{pump:half?.65:loud?1:.89});
+        if((!head || b>1) && !((openingVerse||passage)&&b===0))for(const pos of [4,12]){
+          if(fill&&b===3 && pos===12)continue;
+          if((half||openingVerse||liftGap&&b<2) && style!==3)hit('snap',pos,20,.76,1.3);
+          else hit('clap',pos,20,(loud?.96:.78)*(pos===4?.94:1),1.8,{kit:this.voice.snare});
+        }
+        if(b%2 && style===3)hit('snap',15,20,.42,.6);
+        if((!half || b>0)&&(!openingVerse||b>=2)&&(!passage||b>0)){
+          for(let pos=0;pos<16;pos+=2){
+            const off=pos%4!==0;
+            if(half&&!off || fill&&b===3&&pos>=12)continue;
+            const openHat=off && !half && !rise && (loud || this.voice.hat===1||pos===14);
+            hit(openHat?'open':'hat',pos,24,(off?.82:.46)*(half?.69:1)*(.88+this.random()*.12),openHat?1.45:.55,{pan:off?.22:-.17,kit:this.voice.hat,tune:this.decorate()*1.4-.7});
+          }
+          if(full||chopped||style===3||rise && b>1 || loud&&b%2){
+            for(let pos=1;pos<16;pos+=2)if(pos%4===3 || this.random()<.48)hit('shaker',pos,27,(pos%4===3?.68:.41),.58,{pan:-.45});
+          }
+        }
+        if(lastHook && b%2===1){
+          for(const pos of [2.5,6.5,10.5])hit('snap',pos,20,.37,.76,{pan:-.44});
+        }
+        if(fill&&b===3){
+          const variant=this.draw(time(k+8),'pattern','Drum fill',['A pair of claps','A rising snare roll','A low tom answer'],rise?[1,6,1]:[3,1,3]);
+          const hits=variant===1?[6,8,9,10,11,12,13,14,15]:variant===2?[8,11,12,14]:[10,12,15];
+          for(const pos of hits){
+            hit(variant===2?'tom':'clap',pos,variant===2?18:20,.35+.52*(pos-5)/10,1,{kit:this.voice.snare,tune:variant===2?(12-pos)*.9:variant===1?(pos-7)*.55:0,pan:(pos-10)*.08});
+          }
+        }
+      }
+    }
+    const rest=s==='break' || s==='bridge';
+    const phrase=rise?this.rise:rest?this.middle:loud?this.hook:this.song;
+    if(response===0){
+      // An answer in the upper register in the space left by a held note.
+      for(let b=1;b<4;b+=2){
+        const root=chords[b].ch;
+        const tones=seq(20,i=>i).filter(d=>triad(root,d)).map(d=>this.root+step(d)).filter(p=>p>=71&&p<=87);
+        const shape=this.voice.arp%2?[0,2,1]:[2,1,0];
+        for(const [j,i] of shape.entries())note('spark',b*16+10+j*2,1.54,tones[i],.69+.07*j,{pan:j===1?.33:-.48,bright:1.16});
+      }
+    }
+    if(response===1){
+      for(const pos of [26,58]){
+        const root=chords[Math.floor(pos/16)].ch;
+        const a=closest(seq(32,i=>i-8).filter(d=>triad(root,d)),5);
+        const b=closest(seq(32,i=>i-8).filter(d=>triad(root,d)&&d<a),a-2);
+        for(const [k,degree] of [[0,a],[2,b],[3.5,a]])note('chop',pos+k,1.32,this.root+step(degree),.63,
+          {pan:.33,glide:-.4,form:2});
+      }
+    }
+    if(!head&&!tail){
+      const offset=this.bar%8*16;
+      let lastNote=null;
+      const line=phrase.filter(n=>n.start>=offset&&n.start<offset+64);
+      for(const n of line){
+        const k=n.start-offset, p=n.pitch;
+        if(rest && first && (k<16||k>55))continue;
+        if(openingVerse && n.j===3 && k<24)continue;
+        if(rise && last && k>=56)continue;
+        const accent=n.len>=4 || n.j===0;
+        const feel=(this.decorate()-.39)*(loud?.071:.105);
+        const onset=Math.max(0,k+feel+(k%2?this.swing:0));
+        const glide=lastNote && n.start-lastNote.start-lastNote.len<=1.1?
+          clamp(lastNote.pitch-p,-5,5):accent?-.85:-.2;
+        const timbre=rest||turning?4:gathering?2:openingVerse?[4,4,2,4][style]:s==='verse'&&!repeat?[4,0,2,4][style]:rise?[0,2,1,2][style]:this.voice.lead;
+        if(chopped){
+          if(n.j===1||n.j===5)continue;
+          const seg=n.len>=4?[0,2]:[0];
+          if(n.len>=4&&!first)note('halo',k+.07,n.len-.1,p<74?p+12:p,.54,{glide:-.2});
+          for(const dt of seg)note('chop',k+dt,dt?1.44:Math.min(2.7,n.len*.78),p,(dt?.78:.95),{glide:dt?-.4:glide,form:n.j%3,primary:true});
+        }else{
+          const level=(loud?.99:rest?.74:openingVerse?.76:.83)*(accent?1:.8);
+          note('lead',onset,Math.max(.72,n.len-(accent?.17:.35)),p,level*(.94+.08*this.decorate()),
+            {bright:loud?1.07:rise?.9:rest?.64:.79,glide,timbre,form:(n.j+this.index)%3,primary:true,accent,ending:n.j===7});
+          if((loud||rise&&last||rest) && n.len>=3.6 && (!rest||k>=20)){
+            const octave=p<74?12:0;
+            note('halo',k+.1,n.len-.18,p+octave,(full?.68:loud?.57:rest?.45:.36),
+              {bright:1,glide:glide*.3,pan:.1});
+          }
+          if((full||loud&&!first) && accent){
+            const root=chords[Math.floor(k/16)].ch;
+            const lower=closest([n.degree-2,n.degree-3,n.degree-5].filter(d=>triad(root,d)).concat(n.degree-7),n.degree-2);
+            note('harmony',k+.07,n.len-.28,this.root+step(lower),.7,{timbre,bright:.82,glide:glide*.25,pan:-.32});
+          }
+          if(loud && !gathering && (full||n.len>=3))note('double',k,n.len-.25,p-12,.83,{bright:.88,glide:glide*.6,pan:.17});
+        }
+        lastNote=n;
+      }
+    }
+    // The effects are tied to actual section boundaries, including a
+    // short cut before the downbeat. No riser runs across a piece change.
+    if(lastHook){
+      // Instead of doubling every syllable, let a high, slower line
+      // move in the gaps. Prefer contrary motion at each chord change.
+      let prev=this.descant??79;
+      for(let b=0;b<4;b++){
+        const k=b*16;
+        const root=chords[b].ch;
+        const start=(this.bar%8)*16+k;
+        const melody=this.hook.filter(n=>n.start>=start&&n.start<start+16);
+        const low=melody[0]?.pitch||70, high=melody.at(-1)?.pitch||72;
+        const options=seq(21,i=>i).filter(d=>triad(root,d)).map(d=>this.root+step(d)).filter(p=>p>=74&&p<=86);
+        const target=clamp(prev+(high>=low?-3:3),76,84);
+        const safe=options.filter(p=>melody.every(n=>n.len<3||![1,11].includes(mod(p-n.pitch,12))));
+        if(!safe.length)continue;
+        const p=closest(safe,target);
+        note('descant',k+(b%2?2:0),b%2?10:13.85,p,.66,{glide:clamp(prev-p,-3,3),pan:.28,bright:1.15});
+        prev=p;
+      }
+      this.descant=prev;
+    }else this.descant=null;
+    if((first&&loud) || (lastHook&&this.bar===8)){
+      note('crash',0,13,88,full?.91:.75);
+      note('impact',0,8,14,full?.95:.82);
+    }
+    if(first&&!head&&(loud||soft||repeat))note('wash',0,19,90,loud?.8:.5);
+    if(gathering&&this.bar===4)note('rise',40,24,86,.86);
+    if(last && (high(next)||next==='lift'||head||rise)){
+      const len=rise?30:high(next)?16:8;
+      note('rise',cut-len,len,86,high(next)?.92:.51);
+      if(high(next)){
+        const dest=+this.chorus[0]-1;
+        const p=this.root+step(dest)+12;
+        note('reverse',cut-7.5,7.45,p,.81);
+        note('reverse',cut-7.5,7.45,p+7,.53);
+      }
+    }
+    if(tail){
+      const home=this.root+(this.minor?-3:0);
+      for(const p of [home,home+7,home+12])note('pluck',48,2,p,.48,{bright:.72});
+    }
+    events.sort((a,b)=>a.t-b.t);
+    const info={piece:this.piece,t0:start,t1:end,key:this.key,mode:this.minor?'aeolian':'ionian',
+      section:s,secIdx:this.index,sectionBar:this.bar,sectionBars:bars,
+      form:this.plan.map(p=>p.name),lengths:this.plan.map(p=>p.bars),
+      beatTimes,barTimes,bpm:this.bpm,meter:'4/4',beats:4,chords,energy,
+      layers:[...new Set(events.map(e=>e.track))].map(track=>({role:'mel',track,enter:start,exit:end})),
+      intensity:seq(17,i=>clamp(energy+(rise?.29*(i/16-.4):tail?-.23*i/16:head?.14*i/16:0)+(i%4===0?.045:-.026)-(4*i>cut?.32:0)-(passage&&i<4?.22:0),.08,1)),
+      electronic:true};
+    this.time=end;this.bar+=4;
+    if(last){this.index++;this.bar=0;}
+    return {info,events,decisions:this.decisions};
+  }
+}

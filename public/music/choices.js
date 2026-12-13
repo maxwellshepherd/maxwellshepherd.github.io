@@ -39,6 +39,16 @@ function summary(group,info) {
   const first=group[0];
   const get=key=>{const d=group.find(t=>t.label===key);return d?choice(d):null;};
   const L=label(first),w=choice(first);
+  if(info.electronic){
+    if(get('Tempo'))return tonality(info)+' in 4/4 time, '+info.bpm+' bpm';
+    if(get('Sound'))return get('Sound');
+    if(get('Opening progression'))return get('Opening progression');
+    if(get('Under the same melody'))return get('Under the same melody')+' under the returning hook';
+    if(get('Third chord'))return 'The harmony moves to '+get('Third chord');
+    if(get('Bass colour'))return get('Bass colour');
+    if(get('Bass rhythm'))return get('Bass rhythm');
+    return w;
+  }
   if(get('Key') || get('Modulation'))return tonality(info)+' in '+info.meter+' time, '+info.bpm+' bpm';
   if(get('Opening texture') && info.ground)return 'Plucked cellos set out a four-bar bass line';
   if(get('Opening texture')){
@@ -162,7 +172,7 @@ export class Choices {
     const stamp=clock(decisions[0].t-origin);
     const frag=document.createDocumentFragment();
     for(const [topic,group] of bundles(decisions)){
-      const [name,tone]=topics[topic];
+      const [name,tone]=info.electronic&&topic==='layer'?['Sound','#fba7d1']:topics[topic];
       const card=build('details','card');
       card.style.setProperty('--tone',tone);
       const row=build('summary');
