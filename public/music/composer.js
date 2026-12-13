@@ -1769,10 +1769,19 @@ export class Composer {
       }
     } else if(gesture==='gliss'){
       const n=P.chamber?7:12, sp=(P.chamber?1:1.4)/beats, runNotes=run(n,true);
-      for(let i=ev.length-1;i>=0;i--) if(ev[i].figure && ev[i].track==='harp' && ev[i].b0>=endAt-sp-.001)ev.splice(i,1);
+      // Give the high pluck room before the next attack. Limit the
+      // extra space to 120 ms even on a slow dotted beat in 6/8.
+      const space=gate?0:Math.min(.16/beats,.12/barDur);
+      const start=endAt-sp-space;
+      for(let i=ev.length-1;i>=0;i--) if(ev[i].figure && ev[i].track==='harp' && ev[i].b0>=start-.001)ev.splice(i,1);
+      // Let the last strings sound across the barline. Damp passing
+      // tones sooner and respect any written silence before the arrival.
       for(let i=0;i<n;i++){
-        const bf=endAt-sp+sp*i/n;
-        note('harp',bf,Math.min(endAt,bf+.15),runNotes[i],(P.chamber?.21:.32)+.3*i/n,{release:.19});
+        const bf=start+sp*i/n, pitch=runNotes[i];
+        const until=gate?Math.min(endAt,bf+.15):bf+.15;
+        const decay=lastChord.pcs.includes(pcOf(pitch)) ? .65 : .34;
+        const release=gate ? .19 : decay+.78*(i/(n-1))**2;
+        note('harp',bf,until,pitch,(P.chamber?.21:.32)+.3*i/n,{release});
       }
     } else if(gesture==='fill'){
       const n=beats===4?6:4, step=1/(E*2);

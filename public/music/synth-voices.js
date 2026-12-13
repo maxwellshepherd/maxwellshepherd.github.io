@@ -2,7 +2,8 @@
 // adjacent keys share a bank entry. Playback still has a fresh pitch curve,
 // envelope, filter sweep and start phase for every note.
 import { randomSource } from './synth-score.js';
-
+import { textures } from './synth-textures.js';
+import { profiles } from './synth-palette.js';
 import { sing, strike } from './synth-material.js';
 
 const tau=2*Math.PI;
@@ -48,6 +49,18 @@ const bloom=[
 const banks={
   reese,bloom,
   strings, saw,
+  brass:[[0,1,0,'reed'],[-6,.75,-.91,'reed'],[7,.72,.91,'reed'],[-1200,.68,0,'reed'],[1203,.29,-.22]],
+  vowels:[[0,1,0,'reed'],[-7,.69,.89],[7,.71,-.89],[-1200,.61,0,'pulse']],
+  gate:[[0,1,0,'pulse'],[5,.66,.91],[-6,.7,-.91],[-15,.52,.77],[14,.52,-.77],[1200,.5,0]],
+  dust:[],felt:[],mouth:[],mute:[],flute:[],
+  chip:[[0,1,0,'pulse'],[1200,.28,0,'pulse'],[-1200,.47,0,'sine']],
+  acid:[[0,1,0,'reed'],[-1200,.85,0,'pulse'],[-1200,.39,0,'sine']],
+  backspin:[[0,1,0,'sine'],[-9,.73,-.91],[8,.75,.91],[1197,.55,-.8,'reed'],[1204,.55,.8,'reed'],[2402,.33,0,'sine']],
+  mist:[],tape:[],ice:[],
+  tide:[[0,1,0,'pulse'],[-5,.86,-.94],[6,.87,.94],[-12,.5,.73],[12,.5,-.73],[1201,.34,0,'reed']],
+  wire:[],wood:[],chime:[],
+  rubber:[[0,.86,0,'pulse'],[0,.43,0],[-1200,1.04,0,'sine'],[-4,.31,-.78],[5,.31,.78]],
+  flick:[[0,.82,0],[-11,.71,.94],[12,.71,-.94],[-5,.61,-.59],[5,.62,.59],[-1200,.61,0,'sine']],
   choir:[[0,.76,0,'sine'],[-5,.7,-.92,'reed'],[6,.7,.92,'reed'],[-11,.57,.8],[13,.57,-.8],
     [-16,.48,-1,'sine'],[17,.48,1,'sine'],[1188,.12,.56],[1213,.12,-.56]],
   unison:[[0,1,0],[-7,.67,-.89],[8,.67,.89],[1204,.45,.23],[-1200,.13,0]],
@@ -87,12 +100,101 @@ function tine(L,R,center,kind,key,material,rand){
   }
 }
 
+// Model a short picked string with a fractional delay. The low-pass
+// filter loses the upper harmonics first as the vibration recirculates.
+function picked(out,f,rand){
+  const period=sr/f, delay=period-.5, n=Math.floor(delay), frac=delay-n;
+  const pick=.16+.13*rand();
+  for(let i=0;i<=n;i++){
+    const x=i/period;
+    const triangle=x<pick?x/pick:(1-x)/(1-pick);
+    out[i]=triangle-.5+(rand()-.5)*.44;
+  }
+  let last=out[0];
+  for(let i=n+1;i<out.length;i++){
+    const x=out[i-n]+frac*(out[i-n-1]-out[i-n]);
+    out[i]=(x+last)*.498;
+    last=x;
+  }
+}
+
+function pluckedTone(L,R,f,kind,key,rand,material){
+  const rate=tau*f/sr;
+  if(kind==='wire'){
+    picked(L,f*.999,rand);
+    picked(R,f*1.001,rand);
+    if(material){
+      strike(L,material,key,.34);
+      strike(R,material,key,.34);
+    }
+    for(let i=0;i<L.length;i++){
+      const x=.13*Math.sin(i*rate)+.26*Math.sin(.5*i*rate)*Math.exp(-i/(sr*.29));
+      L[i]=Math.tanh((L[i]+x)*1.5);
+      R[i]=Math.tanh((R[i]+x)*1.5);
+    }
+  }else if(kind==='wood'){
+    // A hollow bar has widely spaced modes and a brief, noisy knock.
+    let lo=0;
+    for(let i=0;i<L.length;i++){
+      const t=i/sr,p=i*rate;
+      lo+=.46*(rand()-.5-lo);
+      const tap=Math.exp(-t*99)*(.38*Math.sin(p*5.34)+1.42*lo);
+      const body=.72*Math.sin(p)+.55*Math.sin(p*.5)+.19*Math.sin(p*2.01);
+      const ring=.45*Math.exp(-t*37);
+      L[i]=body+tap+ring*Math.sin(p*2.744);
+      R[i]=body+tap+ring*Math.sin(p*2.766+.29);
+    }
+  }else if(kind==='chime'){
+    // The upper pair beat against each other after the initial strike.
+    for(let i=0;i<L.length;i++){
+      const t=i/sr,p=i*rate,amount=.93*Math.exp(-t*10);
+      const body=Math.sin(p+amount*Math.sin(3.49*p));
+      const ring=.34*Math.exp(-t*3.8);
+      L[i]=body+ring*Math.sin(p*5.03)+.38*Math.sin(p*2.006+.42);
+      R[i]=body+ring*Math.sin(p*5.048)+.38*Math.sin(p*1.993-.42);
+    }
+  }
+}
+
+function sustainedTone(L,R,f,kind,key,material,rand){
+  if(kind==='mist'&&material){
+    // Keep the apparent vowel size independent of the keyboard register.
+    sing(L,material['v'+(key%7)],f*.997,.93,1.87,.06,.31);
+    sing(R,material['v'+((key+2)%7)],f*1.004,1.04,1.87,.09,.38);
+  }
+  const rate=tau*f/sr,phase=rand()*tau;
+  for(let i=0;i<L.length;i++){
+    const t=i/sr,p=i*rate;
+    if(kind==='tape'){
+      const wow=.3*Math.sin(t*4+phase)+.034*Math.sin(t*36+phase);
+      const q=p+wow;
+      const body=.87*Math.sin(q)+.34*Math.sin(q*3)+.12*Math.sin(q*5);
+      const swell=.37+.2*Math.sin(phase+6.4*t);
+      L[i]=body+swell*Math.sin(1.994*q+.28);
+      R[i]=body+(.75-swell)*Math.sin(2.006*q-.28);
+    }else if(kind==='ice'){
+      // The bright partials slowly trade sides above a stable centre.
+      const motion=.56+.39*Math.sin(phase+3*t);
+      const glint=.31+.13*Math.sin(2*phase+5.4*t);
+      const core=.66*Math.sin(p)+.35*Math.sin(2*p+motion*Math.sin(p*5));
+      L[i]=core+glint*Math.sin(p*4.011+motion*Math.sin(p*2.001))+.17*Math.sin(p*6.017);
+      R[i]=core+(.62-glint)*Math.sin(p*3.989-motion*Math.sin(p*2.004))+.17*Math.sin(p*5.983);
+    }else{
+      const air=.4+.13*Math.sin(phase+3.8*t);
+      L[i]+=.65*Math.sin(p)+air*Math.sin(p*.996)+.18*Math.sin(p*2.012);
+      R[i]+=.65*Math.sin(p)+air*Math.sin(p*1.004)+.18*Math.sin(p*1.988);
+    }
+  }
+}
+
 export function voiceBuffer(ctx,kind,key,material) {
   const bass=kind==='round'||kind==='drive';
   const stack=kind==='reese'||kind==='bloom';
   const struck=['glass','bell','mallet'].includes(kind);
-  const len=kind==='glass'||kind==='bell'?1.6:
-    bass||kind==='choir'||kind==='unison'?3.05:kind==='strings'||stack?3.85:2.65;
+  const pad=profiles[kind]?.track==='pad';
+  const pluck=profiles[kind]?.track==='pluck';
+  const len=pluck||kind==='bell'?1.6:pad||stack?3.85:
+    bass||kind==='choir'||kind==='unison'?3.05:2.65;
   const buf=ctx.createBuffer(bass?1:2,Math.ceil(len*sr),sr);
   const rand=randomSource(key*537+121);
   const center=hz(key);
@@ -100,7 +202,8 @@ export function voiceBuffer(ctx,kind,key,material) {
   for(const [cents,level,pan,type='saw'] of banks[kind]){
     const f=center*2**(cents/1200);
     const wave=table(type,type==='sine'?1:Math.min(125,Math.floor(15800/f)));
-    let phase=bass?0:rand()*size;
+    const locked=bass||kind==='chip'||kind==='acid';
+    let phase=locked||(kind==='rubber'&&!pan)?0:rand()*size;
     const rate=f*size/sr;
     // A little independent drift per oscillator, integrated as phase. A
     // piecewise update keeps bank construction fast on the playback thread.
@@ -129,7 +232,7 @@ export function voiceBuffer(ctx,kind,key,material) {
       }
       L[j]+=a*x;
       if(R)R[j]+=b*x;
-      if(!bass && (j&127)===0){
+      if(!locked && (j&127)===0){
         const drift=(stack?.0027:.0021)*Math.sin(origin+speed*j)+.00086*Math.sin(origin*3+speed*j*4);
         increment=rate*(1+drift);
       }
@@ -137,6 +240,9 @@ export function voiceBuffer(ctx,kind,key,material) {
       if(phase>=size)phase-=size;
     }
   }
+  if(kind==='wire'||kind==='wood'||kind==='chime')pluckedTone(L,R,center,kind,key,rand,material);
+  if(kind==='mist'||kind==='tape'||kind==='ice')sustainedTone(L,R,center,kind,key,material,rand);
+  textures[kind]?.(L,R,center,rand,key,material);
   if(struck)tine(L,R,center,kind,key,material,rand);
   if(material && (kind==='voice'||kind==='choir'||kind==='mallet')){
     const lead=kind==='voice',choir=kind==='choir';
@@ -189,6 +295,9 @@ export function voiceBuffer(ctx,kind,key,material) {
       }
     }
   }
+  // A picked string decays inside its buffer. Match its attack, not
+  // the near-silent tail, to the level of the other plucks.
+  const measure=kind==='wire'?Math.round(.081*sr):L.length;
   let rms=0;
   for(let j=0;j<L.length;j++){
     if(bass){
@@ -197,8 +306,8 @@ export function voiceBuffer(ctx,kind,key,material) {
       const p=tau*j*center/sr;
       const drive=.74+.68*Math.exp(-j/3150)+.15*Math.sin(j*11/sr);
       L[j]=Math.tanh(L[j]*drive+.28*Math.sin(2*p+.6*Math.sin(p)))+.43*Math.sin(p);
-    }else if(!struck && kind!=='reese'&&kind!=='choir'&&kind!=='voice'){
-      const drive=kind==='bloom'?.29:kind==='strings'?.23:.42;
+    }else if(!struck && banks[kind].length && kind!=='reese'&&kind!=='choir'&&kind!=='voice'){
+      const drive=kind==='bloom'?.29:kind==='strings'?.23:kind==='acid'?1.15:.42;
       L[j]=Math.tanh(drive*L[j])+.033*L[j];
       R[j]=Math.tanh(drive*R[j])+.033*R[j];
     }
@@ -209,9 +318,9 @@ export function voiceBuffer(ctx,kind,key,material) {
       L[j]=Math.tanh(L[j]*.73+mid*.14);
       R[j]=Math.tanh(R[j]*.73+mid*.14);
     }
-    rms+=R?(L[j]**2+R[j]**2)*.5:L[j]**2;
+    if(j<measure)rms+=R?(L[j]**2+R[j]**2)*.5:L[j]**2;
   }
-  const gain=.35/Math.sqrt(rms/L.length);
+  const gain=.35/Math.sqrt(rms/measure);
   for(let j=0;j<L.length;j++){
     L[j]*=gain;
     if(R)R[j]*=gain;
@@ -221,13 +330,13 @@ export function voiceBuffer(ctx,kind,key,material) {
 
 export function voiceName(e) {
   switch(e.track){
-    case 'pad':return 'strings';
+    case 'pad':return e.patch??'strings';
     case 'reese':return 'reese';
     case 'reverse':return 'bloom';
     case 'bloom':return 'bloom';
     case 'pulse':return 'unison';
     case 'chords':return e.style===1?'saw':'unison';
-    case 'pluck':return e.style===0?'glass':'bell';
+    case 'pluck':return e.patch??(e.style===0?'glass':'bell');
     case 'bass':return e.style===0?'round':'drive';
     case 'lead':return ['voice','saw','pulse','voice','mallet'][e.timbre];
     case 'spark':return 'bell';

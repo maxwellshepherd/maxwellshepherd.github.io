@@ -1,3 +1,5 @@
+import { pads, plucks } from './synth-palette.js';
+
 // A piece is planned in scale degrees. Each call to next performs four bars
 // of it. All durations in the writing routines are sixteenths, including rests.
 export function randomSource(seed) {
@@ -22,9 +24,9 @@ const closest=(list,p)=>list.reduce((a,b)=>Math.abs(p-b)<Math.abs(p-a)?b:a);
 const major=['I','ii','iii','IV','V','vi'];
 const minor=['III','iv','v','VI','VII','i'];
 const palette=[
-  {name:'Glass plucks and a singing lead',bpm:[112,116,118,120,122,124,126],swing:.012},
+  {name:'A singing lead over a steady pulse',bpm:[112,116,118,120,122,124,126],swing:.012},
   {name:'Wide saws and a bouncing bass',bpm:[122,124,126,128,130,132,136,138],swing:.006},
-  {name:'Analog strings and a pulsing bass',bpm:[110,112,115,118,120,123,126,128],swing:.008},
+  {name:'Sixteenth notes and a pulsing bass',bpm:[110,112,115,118,120,123,126,128],swing:.008},
   {name:'Clipped chords and a broken beat',bpm:[110,112,114,116,120,122,124,126],swing:.065}
 ];
 // One-character internal chord numbers use the relative major, even in minor.
@@ -86,13 +88,15 @@ const quiet=s=>['intro','break','bridge','outro'].includes(s);
 export class SynthComposer {
   constructor(seed){
     this.random=randomSource(seed);
+    // Sound selection never advances the melody, harmony or drum RNG.
+    this.toneRandom=randomSource(seed^0x72eb1a4f);
     this.piece=0; this.time=.3;
   }
   pick(a){return a[Math.floor(this.random()*a.length)];}
-  draw(at,level,label,items,weights){
+  draw(at,level,label,items,weights,random=this.random){
     const sum=items.reduce((s,_,i)=>s+(weights?.[i]??1),0);
     const options=items.map((name,i)=>({name,p:(weights?.[i]??1)/sum}));
-    let p=this.random(), chosen=options.findIndex(o=>(p-=o.p)<0);
+    let p=random(), chosen=options.findIndex(o=>(p-=o.p)<0);
     if(chosen<0)chosen=items.length-1;
     const d={t:at,level,label,options,chosen};
     this.decisions.push(d);
@@ -114,7 +118,16 @@ export class SynthComposer {
     this.names=[63,65,68,70].includes(majorKey)?flat:sharp;
     this.minor=this.draw(t,'piece','Tonal centre',['Minor','Major'],style===2?[6,1]:style===3?[1,1]:[3,1])===0;
     this.key=this.names[(this.root+(this.minor?9:0))%12];
-    this.voice={style,
+    // Filter before drawing so the odds displayed by the score are exact.
+    const choose=(patches,track,label,pad)=>{
+      const options=patches.filter(p=>p.id!==this.voice?.[track]);
+      const weights=options.map(p=>p.weights[style]*(p.pairs?.includes(pad)?1.75:1));
+      const index=this.draw(t,'layer',label,options.map(p=>p.name),weights,this.toneRandom);
+      return options[index].id;
+    };
+    const pad=choose(pads,'pad','Pad tone');
+    const pluck=choose(plucks,'pluck','Pluck tone',pad);
+    this.voice={style,pad,pluck,
       lead:this.draw(t,'layer','Lead tone',leadNames,[[7,1,2,1],[2,5,2,2],[2,2,7,1],[2,1,2,6]][style]),
       arp:this.draw(t,'pattern','Pluck pattern',arpNames),
       bass:this.pick([[1,2,1,0],[0,2,0,1],[3,1,3,2],[4,2,4,0]][style]),
@@ -304,6 +317,7 @@ export class SynthComposer {
       const dur=Math.min(len,cut-k-shift)*u;
       if(dur<.012)return;
       const ev={type:'note',track,pitch,t:time(k+shift),dur,dyn:clamp(dyn,.01,1),bpm:this.bpm,style,...params};
+      if(track==='pad'||track==='pluck')ev.patch=this.voice[track];
       events.push(ev);
     };
     const fact=(k,level,label,value)=>this.draw(time(k),level,label,[value]);

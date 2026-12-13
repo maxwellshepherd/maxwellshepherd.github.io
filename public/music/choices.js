@@ -41,6 +41,7 @@ function summary(group,info) {
   const L=label(first),w=choice(first);
   if(info.electronic){
     if(get('Tempo'))return tonality(info)+' in 4/4 time, '+info.bpm+' bpm';
+    if(get('Pluck tone') && get('Pad tone'))return get('Pluck tone')+' · '+get('Pad tone');
     if(get('Sound'))return get('Sound');
     if(get('Opening progression'))return get('Opening progression');
     if(get('Under the same melody'))return get('Under the same melody')+' under the returning hook';

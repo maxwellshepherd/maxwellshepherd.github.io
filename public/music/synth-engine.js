@@ -1,3 +1,5 @@
+import { reversePeak } from './synth-textures.js';
+import { profiles } from './synth-palette.js';
 import { readMaterial } from './synth-material.js';
 import { randomSource } from './synth-score.js';
 import { voiceBuffer, voiceName } from './synth-voices.js';
@@ -51,6 +53,14 @@ class SynthBank {
   // Make at most one new instrument per idle callback. The scheduler
   // can still build any missing tone immediately if a tab wakes late.
   warm(events){
+    // Retain the current and upcoming sounds only. Already scheduled
+    // sources hold their own references until the tails finish.
+    const needed=new Set();
+    for(const e of events)if(e.patch)needed.add(e.patch);
+    for(const key of this.sounds.keys()){
+      const kind=key.split(':')[0];
+      if(profiles[kind]&&!needed.has(kind))this.sounds.delete(key);
+    }
     const pending=this.pending(events);
     this.upcoming=pending;
     if(this.warming||!pending.size)return;
@@ -212,6 +222,7 @@ export class SynthEngine {
     const connected=t-part.off<.089, repeated=e.pitch===part.pitch;
     part.pitch=e.pitch;part.off=t+e.dur;
     const [level,verb,echo]=mix[track];
+    const profile=profiles[e.patch];
     const amp=gain(c,0),s=amp.gain;
     let hit=e;
     if(alternates.has(track)){
@@ -267,16 +278,40 @@ export class SynthEngine {
         cutoff=(e.style===2?2450:e.style===0?900:1870)*bright;body=189+140*bright;decay=.121;q=1.54;
         src.detune.setValueAtTime(42,t);src.detune.exponentialRampToValueAtTime(1,t+.02);
       }else if(pad){
-        attack=.15;release=.65;hold=.79;
-        cutoff=4800*bright;body=2210*bright;decay=.72;q=.16;
+        const tone=profile??profiles.strings;
+        ({attack,release,hold,decay,q,trim}=tone);
+        cutoff=tone.peak*bright;body=tone.body*bright;
+        if(kind==='felt')offset*=.025;
+        if(kind==='vowels')offset*=1.88;
+        if(kind==='brass'){
+          src.detune.setValueAtTime(-43*touch,t);
+          src.detune.setTargetAtTime(0,t+.006,.033);
+        }
       }else if(keys){
         attack=.006;release=.19;hold=.48;
         cutoff=6100*bright;body=970*bright;decay=.192;q=2.5;
       }else if(pluck){
-        attack=.002+.002*random();release=.30;hold=.07;decay=.169;
-        cutoff=(kind==='glass'?6200:8650)*(.42+.63*bright);body=690+bright*510;q=.48;
-        src.detune.setValueAtTime(8+random()*14,t);
-        src.detune.setTargetAtTime(0,t+.001,.012);
+        const tone=profile??profiles.glass;
+        ({release,hold,decay,q,trim}=tone);
+        attack=tone.attack*(.67+.66*random());
+        cutoff=(kind==='bell'?8650:tone.peak)*(.42+.63*bright);
+        body=tone.body*(.575+.425*bright);
+        const bend=tone.bend*(.53+.94*random());
+        if(bend){
+          src.detune.setValueAtTime(bend,t);
+          src.detune.setTargetAtTime(0,t+.001,kind==='flute'?.026:kind==='mouth'?.018:.012);
+        }
+        if(kind==='chip'){
+          // A brief upper octave gives the square pulse a stepped attack.
+          src.detune.setValueAtTime(1200,t);
+          src.detune.setValueAtTime(0,t+Math.min(.024,d*.151));
+        }else if(kind==='backspin'){
+          offset=Math.max(0,reversePeak-d*src.playbackRate.value);
+        }else if(kind==='acid'){
+          const hz=440*2**((e.pitch-69)/12);
+          cutoff=Math.min(7200,hz*(3.7+4.2*bright)*touch);
+          body=hz*.58;
+        }
       }else{
         const bend=src.detune;
         // Tie nearby notes through a shallow scoop. A repeated pitch
@@ -354,7 +389,18 @@ export class SynthEngine {
         lp.frequency.setValueAtTime(Math.max(250,cutoff),t+.005);
         lp.frequency.setTargetAtTime(Math.max(170,body),t+.005,decay*.38);
         let source=src;
-        if(solo || pad){
+        if(kind==='backspin'){
+          const f=lp.frequency;
+          f.cancelScheduledValues(t);
+          f.setValueAtTime(Math.max(240,body*.54),t);
+          f.exponentialRampToValueAtTime(Math.max(580,cutoff),off);
+        }else if(kind==='brass'){
+          const f=lp.frequency;
+          f.cancelScheduledValues(t);
+          f.setValueAtTime(330,t);
+          f.exponentialRampToValueAtTime(Math.max(650,cutoff),t+Math.min(.135,d*.35));
+          f.setTargetAtTime(Math.max(350,body),t+Math.min(.135,d*.35),.16);
+        }else if(solo || (pad && kind!=='tide' && kind!=='felt')){
           const f=lp.frequency;
           f.cancelScheduledValues(t);
           const rise=pad?d*(.26+random()*.37):Math.min(d*.33,(mallet?.007:.015)+random()*.015);
@@ -373,7 +419,7 @@ export class SynthEngine {
             source=path(src,notch,edge);
           }
         }
-        if(kind==='reese'||kind==='bloom'){
+        if(kind==='reese'||kind==='bloom'||kind==='tide'){
           const dark=kind==='reese';
           const beat=(dark&&e.arch===0?2:1)*60/e.bpm;
           // Open into the upbeat and close on the downbeat. Each bar
@@ -384,7 +430,7 @@ export class SynthEngine {
           for(let beatNo=0;beatNo*beat<d;beatNo++){
             const at=t+beatNo*beat;
             const width=Math.min(beat,off-at);
-            const accent=(dark?[1,.59,.83,1.25]:[1,.78,1.24,.96])[beatNo%4];
+            const accent=(dark?[1,.59,.83,1.25]:kind==='tide'?[1,.53,1.18,.71]:[1,.78,1.24,.96])[beatNo%4];
             f.exponentialRampToValueAtTime(Math.max(230,cutoff*accent),at+width*(dark?.33:.57));
             f.exponentialRampToValueAtTime(Math.max(155,body*.64),at+width);
           }
@@ -398,7 +444,8 @@ export class SynthEngine {
       if(track==='reverse'){
         attack=d*.94;hold=.9;release=.083;
         src.detune.setValueAtTime(-151,t);src.detune.exponentialRampToValueAtTime(-2,off);
-      }else attack=Math.min(attack*(.76+.42*random()),d*.43);
+      }else if(kind==='backspin')attack=d*.94;
+      else attack=Math.min(attack*(.76+.42*random()),d*.43);
       if(solo || chop || pluck)release*=.83+random()*.37;
       const swell=(vowel||solo)&&d>.29?1.13+.23*random():1;
       s.setValueAtTime(0,t);
@@ -418,10 +465,10 @@ export class SynthEngine {
       end=off+release*1.6;
     }
     const output=gain(c,db(level)*trim*e.dyn);
-    if(track==='pulse'){
+    if(track==='pulse'||profile?.rhythm){
       // Rhythmic gates use one oscillator bank per pitch for the full
       // bar. The filter and the phase keep moving across the rests.
-      const step=15/e.bpm, rhythm=e.gate;
+      const step=15/e.bpm, rhythm=e.gate??profile.rhythm;
       const g=output.gain,base=g.value;
       g.setValueAtTime(0,t);
       for(let j=0;j*step<e.dur-.012;j++){
@@ -437,13 +484,13 @@ export class SynthEngine {
     }else amp.connect(output);
     output.connect(target);
     if(track==='lead'||track==='chop')path(output,gain(c,.58),this.chorus);
-    else if(track==='pluck'||track==='pad')path(output,gain(c,.38),this.chorus);
+    else if(track==='pluck'||track==='pad')path(output,gain(c,profile?.width??.38),this.chorus);
     // Let the effects lift out of the gaps between phrases. The
     // front of each syllable stays close and dry.
     const phrase=track==='lead'||track==='chop';
     const trail=phrase?(e.ending?1.55:connected?.67:1.03):1;
-    if(verb)path(output,gain(c,verb*Math.sqrt(trail)),this.space);
-    if(echo)path(output,gain(c,echo*trail),this.echo);
+    if(verb)path(output,gain(c,(profile?.space??verb)*Math.sqrt(trail)),this.space);
+    if(echo)path(output,gain(c,(profile?.echo??echo)*trail),this.echo);
     src.start(t,offset);src.stop(end+.001);
     this.onNote?.(track,e.pitch,t,e.dur,e.dyn);
   }
