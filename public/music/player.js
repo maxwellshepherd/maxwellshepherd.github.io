@@ -142,12 +142,13 @@ export class Player {
     const ctx=this.ctx;
     const now=ctx.currentTime;
     const hidden=document.hidden;
-    const ahead=hidden?48:5;
+    // Future voices cost audio-thread time as soon as they are connected.
+    // Keep the live graph bounded even when the tab is hidden.
+    const ahead=5;
     // Synth notes can always be made synchronously. Only the orchestra
     // depends on files arriving over the network.
     const bank=this.mode==='synth'?null:this.engine.library;
-    // Preload enough of the score that hiding a tab can schedule its
-    // entire background window immediately, even with a cold cache.
+    // Plan and prepare instruments well ahead without connecting their nodes.
     const fetchAhead=hidden ? 68 : 52;
     let fresh=false;
     while (!this.infos.length || this.infos.at(-1).t1<now+fetchAhead) {
