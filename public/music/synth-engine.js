@@ -124,6 +124,15 @@ export class SynthEngine {
     }
     return this.parts.get(track);
   }
+  spectrum(track){
+    const part=this.parts.get(track);
+    if(!part?.meter)return null;
+    if(part.readAt!==this.ctx.currentTime){
+      part.meter.getByteFrequencyData(part.bins);
+      part.readAt=this.ctx.currentTime;
+    }
+    return part.bins;
+  }
   build(){
     const c=this.ctx;
     const input=gain(c,1);this.volume=gain(c,1);
@@ -231,7 +240,7 @@ export class SynthEngine {
     }
     const buffer=src.buffer=this.library.sound(hit);
     let target=this.drum;
-    let offset=0,end,trim=1;
+    let offset=0,end,trim=1,envelope;
     if(!voiceName(e)){
       if(track==='kick')this.pulse(e);
       if(track==='rise'||track==='wash'){
@@ -448,6 +457,9 @@ export class SynthEngine {
       else attack=Math.min(attack*(.76+.42*random()),d*.43);
       if(solo || chop || pluck)release*=.83+random()*.37;
       const swell=(vowel||solo)&&d>.29?1.13+.23*random():1;
+      // Pass the realized parameters to the mechanical stage, including
+      // the per-strike variation and the actual end of the swell.
+      envelope={attack,hold,decay:decay*.47,release:release*1.6,swell};
       s.setValueAtTime(0,t);
       s.linearRampToValueAtTime(1,t+attack);
       s.setTargetAtTime(hold,t+attack,decay*.47);
@@ -458,7 +470,8 @@ export class SynthEngine {
       }else if(swell>1){
         const x=d*.38;
         s.setValueAtTime(hold+(1-hold)*Math.exp(-(x-attack)/(decay*.47)),t+x);
-        s.linearRampToValueAtTime(hold*swell,t+d*(.61+random()*.19));
+        envelope.peak=d*(.61+random()*.19);
+        s.linearRampToValueAtTime(hold*swell,t+envelope.peak);
         s.linearRampToValueAtTime(hold*(e.ending?.52:.85),off);
       }else s.setValueAtTime(hold+(1-hold)*Math.exp(-(d-attack)/(decay*.47)),off);
       s.exponentialRampToValueAtTime(.0003,off+release*1.6);
@@ -483,6 +496,17 @@ export class SynthEngine {
       path(amp,p,output);
     }else amp.connect(output);
     output.connect(target);
+    // Listen in parallel to the dry signal. This branch has no connection
+    // to the speakers or effects, and is absent during offline rendering.
+    if(this.onNote&&(track==='lead'||track==='kick'||track==='bass')){
+      if(!part.meter){
+        const meter=part.meter=c.createAnalyser();
+        meter.fftSize=1024;meter.smoothingTimeConstant=.72;
+        meter.minDecibels=-78;meter.maxDecibels=-21;
+        part.bins=new Uint8Array(meter.frequencyBinCount);
+      }
+      output.connect(part.meter);
+    }
     if(track==='lead'||track==='chop')path(output,gain(c,.58),this.chorus);
     else if(track==='pluck'||track==='pad')path(output,gain(c,profile?.width??.38),this.chorus);
     // Let the effects lift out of the gaps between phrases. The
@@ -492,6 +516,10 @@ export class SynthEngine {
     if(verb)path(output,gain(c,(profile?.space??verb)*Math.sqrt(trail)),this.space);
     if(echo)path(output,gain(c,(profile?.echo??echo)*trail),this.echo);
     src.start(t,offset);src.stop(end+.001);
-    this.onNote?.(track,e.pitch,t,e.dur,e.dyn);
+    this.onNote?.(track,e.pitch,t,e.dur,e.dyn,{
+      patch:e.patch, rhythm:e.gate??profile?.rhythm, step:15/e.bpm, tune:e.tune,
+      form:e.form, glide:e.glide, timbre:e.timbre, primary:e.primary,
+      sound:voiceName(e)??track, envelope, ending:e.ending, bright:e.bright, arch:e.arch, slide:e.slide
+    });
   }
 }

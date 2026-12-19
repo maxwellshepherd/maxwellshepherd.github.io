@@ -1,0 +1,12 @@
+Threshold stage materials
+
+The polish map combines details from Travis Davids' roughness maps
+Scratches 3, Smudges 2, Smudge and Streaks, and Fine Dust 1.
+
+The lighting maps use filtered blends of HDR environments from the
+project owner's local Assets library. The concert hall uses Villa Interior
+2k, High Contrast Studio and Low Key Studio. The rooftop uses Directional
+Light, High Contrast Studio and Soft Box Warm and Cool.
+
+The ambient shading grids are computed from the Threshold stage models.
+The original source textures and environments remain outside this project.

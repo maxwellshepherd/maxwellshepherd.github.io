@@ -10,6 +10,18 @@ const fromURL=Number(new URL(location.href).searchParams.get('seed'));
 let seed=Number.isInteger(fromURL) && fromURL>0 && fromURL<=4294967295?fromURL:randomSeed();
 let mode=new URL(location.href).searchParams.get('mode')==='synth'?'synth':'orchestra';
 const modeButtons=[...document.querySelectorAll('#modes button')];
+let stage,stageOn=true,idleTimer;
+try {stageOn=sessionStorage.getItem('view')!=='score';}catch{}
+function setView(on){
+  stageOn=on;
+  document.body.classList.toggle('theatre',on);
+  document.querySelector('.mast-title').textContent=on?'Threshold':'An endless score';
+  $('view').setAttribute('aria-pressed',String(on));
+  $('view').querySelector('span').textContent=$('view').title=on?'Score view':'3D stage';
+  icon('view',on?'score':'cube');
+  stage?.show(on);
+}
+setView(stageOn);
 function setMode(value){
   mode=value;
   const electronic=value==='synth';
@@ -52,6 +64,7 @@ function preview(n,save=false) {
   }
   const notes=events.filter(e=>e.type==='note').map(n=>({...n,dyn:Array.isArray(n.dyn)?n.dyn[0][1]:n.dyn}));
   score.connect({current:info,infos,notes,now:info.t0,origin:info.t0},true);
+  connectStage();
   feed.reset(false);
   feed.add(decisions.filter(d=>d.t<=info.t0+.075),info,info.t0);
 }
@@ -70,6 +83,7 @@ function resumeDrawing(){
 function status(){
   const on=player.running && player.ctx?.state==='running';
   document.body.classList.toggle('playing',on);
+  stage?.draw();
   $('status').textContent=document.body.classList.contains('loading')?'Loading…'
     :player.waiting && on?'Buffering…':on?'Playing':player.engine?'Paused':'Play score';
   $('play').setAttribute('aria-label',on?'Pause score':player.engine?'Resume score':'Play score');
@@ -89,6 +103,7 @@ const player=new Player({
     player.ctx.onstatechange=status;
     feed.reset(true);
     score.connect(player,false);
+    connectStage();
   },
   decide(group){feed.add(group,player.current,player.origin);},
   tick(){score.update();},
@@ -121,6 +136,59 @@ function showMessage(message){
   $('message').hidden=false;
   errorTimer=setTimeout(()=>$('message').hidden=true,9000);
 }
+function unavailable(message){
+  setView(false);
+  showMessage(message);
+}
+function connectStage(){
+  if(!stage||!stageOn)return;
+  try{stage.connect(mode,player.engine?player:null);}
+  catch(error){
+    console.warn(error);
+    unavailable('Couldn’t load the 3D stage. The score is still available.');
+  }
+}
+async function loadStage(){
+  try{
+    const {Stage}=await import('./stage/index.js');
+    stage=new Stage($('world'),unavailable);
+    $('view').hidden=false;
+    connectStage();
+  }catch(error){
+    console.warn(error);
+    setView(false);
+    $('view').hidden=true;
+  }
+}
+$('view').onclick=()=>{
+  setView(!stageOn);
+  try{sessionStorage.setItem('view',stageOn?'stage':'score');}catch{}
+  if(stageOn){
+    if(stage)connectStage();else loadStage();
+  }else score.paint();
+};
+function wake(){
+  document.body.classList.remove('idle');
+  clearTimeout(idleTimer);
+  if(document.fullscreenElement||document.body.classList.contains('focus'))
+    idleTimer=setTimeout(()=>document.body.classList.add('idle'),2700);
+}
+for(const event of ['pointermove','pointerdown','keydown'])
+  document.addEventListener(event,wake,{passive:true});
+$('full').hidden=!document.fullscreenEnabled;
+$('full').onclick=async()=>{
+  try{
+    if(document.fullscreenElement)await document.exitFullscreen();
+    else await $('stage').requestFullscreen();
+  }catch{showMessage('Full screen is unavailable. Use Focus to fill the window.');}
+};
+document.addEventListener('fullscreenchange',()=>{
+  const full=!!document.fullscreenElement;
+  document.body.classList.toggle('fullscreen',full);
+  $('full').setAttribute('aria-label',$('full').title=full?'Exit full screen':'Full screen');
+  icon('full',full?'back':'full');
+  wake();
+});
 async function changeTransport(action,loading){
   if(player.busy)return;
   $('message').hidden=true;
@@ -224,6 +292,7 @@ $('focus').onclick=()=>{
   $('focus').title=on?'Exit focus (F)':'Focus mode (F)';
   icon('focus',on?'back':'focus');
   if(on)window.scrollTo({top:0});
+  wake();
 };
 document.addEventListener('keydown',e=>{
   if(e.defaultPrevented||e.ctrlKey||e.altKey||e.metaKey||e.repeat||document.querySelector('dialog[open]'))return;
@@ -235,6 +304,8 @@ document.addEventListener('keydown',e=>{
   if(key==='escape'&&document.body.classList.contains('focus'))$('focus').click();
 });
 preview(seed);
+if(stageOn)loadStage();
+else $('view').hidden=false;
 
 // The offline diagnostics share the live event planner and sample engine.
 // Load them only when a test requests a render.

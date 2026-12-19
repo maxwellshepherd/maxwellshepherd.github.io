@@ -405,7 +405,7 @@ export class Engine {
       this.voices++;
       src.onended = () => { this.voices--; g.disconnect(); };
     }
-    if (this.onNote) this.onNote(n.track, n.pitch, t + lead, n.dur, d0);
+    this.onNote?.(n.track, n.pitch, t + lead, dur, d0, {curve,primary:n.primary});
   }
 
   // Cache the stereo RMS envelope once per region, including the body
@@ -540,12 +540,21 @@ export class Engine {
     const off = (r.off || 0) + Math.max(0, c.currentTime + 0.01 - ts);
     ts = Math.max(ts, c.currentTime + 0.01);
     src.start(ts, off);
+    // A roll starts well before the written downbeat. Publish only the
+    // part that was actually scheduled, including any late sample offset.
+    const roll=kind==='cym_roll';
+    this.onEffect?.(kind.replace(/_2$/, ''),0,roll?ts:Math.max(ts,t),
+      roll?Math.max(.01,t-ts):.24,level);
     if (kind === 'cym_roll') { g.gain.setValueAtTime(level, t); g.gain.linearRampToValueAtTime(0, t + 0.15); src.stop(t + 0.2); }
   }
 
   // dispatch a composer event
   play(ev) {
     if (ev.type !== 'note' && ev.type !== 'gate' && ev.type !== 'shimmer' && this._gated(ev.t)) return;
+    if(this.onEffect && ev.type!=='note' && ev.type!=='perc' && ev.type!=='gate'){
+      for(const pitch of ev.midis || [ev.midi ?? ev.root ?? 0])
+        this.onEffect(ev.type,pitch,ev.t,ev.dur??1.6,ev.lev);
+    }
     switch (ev.type) {
       case 'note': return this.note(ev);
       case 'sub': return this.sub(ev.t, ev.dur, ev.midi, ev.lev, ev.att, ev.rel);

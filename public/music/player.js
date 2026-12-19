@@ -24,6 +24,7 @@ export class Player {
     this.hooks=callbacks;
     this.infos=[];
     this.notes=[];
+    this.effects=[];
     this.decisions=[];
     this.queue=[];
     this.volume=.82;
@@ -76,11 +77,12 @@ export class Player {
         await wait(570);
       }
       this.stopClock();
-      if (old) {old.volume.disconnect();old.onNote=null;}
-      Object.assign(this,{mode,seed,engine,composer:comp,pre,infos:[],notes:[],decisions:[],queue:[],
+      if (old) {old.volume.disconnect();old.onNote=old.onEffect=null;}
+      Object.assign(this,{mode,seed,engine,composer:comp,pre,infos:[],notes:[],effects:[],decisions:[],queue:[],
         base:this.ctx.currentTime+.19,lastPrune:0,shifts:0,waiting:false});
       this.origin=this.base+.3;
-      engine.onNote=(track,pitch,t,dur,dyn)=>this.notes.push({track,pitch,t,dur,dyn});
+      engine.onNote=(track,pitch,t,dur,dyn,detail)=>this.notes.push({track,pitch,t,dur,dyn,...detail});
+      engine.onEffect=(track,pitch,t,dur,dyn)=>this.effects.push({track,pitch,t,dur,dyn});
       engine.volume.gain.setValueAtTime(this.volume,this.ctx.currentTime);
       this.running=!paused;
       this.hooks.begin(seed,mode);
@@ -176,6 +178,13 @@ export class Player {
       const e=this.queue[n];
       if (bank && !bank.ready(e))break;
       this.engine.play(e);
+      if(e.type==='gate'){
+        // Match the sampler's cutoff of already-connected voices.
+        for(const list of [this.notes,this.effects])for(const note of list){
+          if(note.track!=='shimmer' && note.t+note.dur>e.t0)
+            note.dur=Math.max(0,e.t0-note.t);
+        }
+      }
       n++;
     }
     this.queue.splice(0,n);
@@ -189,6 +198,7 @@ export class Player {
       this.lastPrune=now;
       bank?.prune(this.queue);
       this.notes=this.notes.filter(note=>note.t+note.dur>now-26);
+      this.effects=this.effects.filter(note=>note.t+note.dur>now-2);
     }
     while(this.infos.length>1 && this.infos[1].t0<=now-2)this.infos.shift();
     // When a stream is changed while paused, its first decisions should

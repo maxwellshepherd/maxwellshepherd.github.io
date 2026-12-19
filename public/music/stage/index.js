@@ -1,0 +1,209 @@
+import {finishes,applyFinishes} from './finishes.js';
+import * as T from '../vendor/three.module.min.js';
+import {Rig,clamp} from './rig.js';
+import {hall} from './hall.js';
+import {club} from './club.js';
+import {Lens} from './lens.js';
+import {Director} from './director.js';
+
+const $=id=>document.getElementById(id);
+const reduced=matchMedia('(prefers-reduced-motion: reduce)');
+
+export class Stage {
+  constructor(canvas,failed){
+    this.canvas=canvas;
+    const context=canvas.getContext('webgl2',{alpha:false,antialias:true,powerPreference:'high-performance'});
+    if(!context)throw Error('WebGL 2 is unavailable');
+    this.renderer=new T.WebGLRenderer({canvas,context});
+    const debug=context.getExtension('WEBGL_debug_renderer_info');
+    const device=debug?context.getParameter(debug.UNMASKED_RENDERER_WEBGL):'';
+    if(!/swiftshader|llvmpipe|software/i.test(device)){
+      const samples=context.getParameter(context.MAX_SAMPLES);
+      // Keep multisampling on devices that only support it on RGBA8.
+      const hdr=context.getExtension('EXT_color_buffer_float') &&
+        context.getInternalformatParameter(context.RENDERBUFFER,context.RGBA16F,context.SAMPLES);
+      const multi=Math.min(samples,4);
+      this.lens=new Lens(multi,!!hdr && hdr.includes(multi));
+    }
+    this.camera=new T.PerspectiveCamera(31,1,.067,107);
+    this.camera.layers.enable(1);
+    this.visible=true;
+    this.active=true;
+    this.quality=1;this.fastWindows=0;
+    this.render=this.render.bind(this);
+    this.draw=this.draw.bind(this);
+    this.controls();
+    new ResizeObserver(this.draw).observe(canvas);
+    new IntersectionObserver(([entry])=>{
+      this.visible=entry.isIntersecting;
+      this.draw();
+    }).observe(canvas);
+    document.addEventListener('visibilitychange',this.draw);
+    reduced.addEventListener('change',this.draw);
+    canvas.addEventListener('webglcontextlost',e=>{
+      e.preventDefault();
+      this.active=false;failed('The 3D context was lost. The score is still available.');
+    });
+    canvas.addEventListener('webglcontextrestored',()=>{
+      this.rig?.dispose();this.rig=null;
+    });
+  }
+  connect(mode,player){
+    const changed=player?.origin!==this.origin || this.player!==player;
+    this.player=player;
+    this.origin=player?.origin;
+    if(!this.rig||this.mode!==mode){
+      this.rig?.dispose();
+      this.mode=mode;
+      const rig=this.rig=new Rig(mode==='synth');
+      finishes(rig.electronic).then(images=>{
+        if(this.rig!==rig)return;
+        applyFinishes(rig.surfaces.uniforms,images);
+        if(this.lens)this.lens.lastRig=null;
+        this.draw();
+      });
+      (rig.electronic?club:hall)(rig);
+      rig.build(this.renderer);
+      this.director=new Director(this.camera,rig);
+      $('camera').replaceChildren(new Option('Auto camera','auto'),new Option('Full stage','wide'),
+        ...Array.from(rig.shots.keys(),name=>new Option(name,name)));
+      this.caption='';
+      this.cameraMode();
+    }else if(changed&&!this.director.manual){
+      this.director.reset();
+      this.cameraMode();
+    }
+    this.audioTime=undefined;
+    if(this.lens)this.lens.lastRig=null;
+    this.draw();
+  }
+  show(active){
+    this.active=active;
+    this.draw();
+  }
+  draw(){
+    this.dirty=true;
+    // A texture finishing its decode between input and the next frame
+    // must not cancel or postpone the already scheduled camera move.
+    if(this.active&&this.visible&&!document.hidden){
+      this.raf??=requestAnimationFrame(this.render);
+    }else{
+      cancelAnimationFrame(this.raf);
+      this.raf=null;
+    }
+  }
+  render(ms){
+    this.raf=null;
+    if(!this.active||!this.visible||document.hidden||!this.rig)return;
+    const {canvas,renderer,camera,director,rig,player}=this;
+    const running=player?.running&&player.ctx.state==='running';
+    const still=reduced.matches;
+    if(!this.dirty&&still&&ms-this.last<100){
+      if(running)this.raf=requestAnimationFrame(this.render);
+      return;
+    }
+    const w=canvas.clientWidth,h=canvas.clientHeight;
+    if(!w||!h)return;
+    if(this.dirty||!running||still){
+      this.frames=0;this.since=ms;
+    }else if(++this.frames>=80){
+      // Hysteresis avoids resizing whenever a single expensive frame lands.
+      const avg=(ms-this.since)/this.frames;
+      this.fastWindows=avg<16?this.fastWindows+1:0;
+      if(avg>24)this.quality=Math.max(.65,this.quality-.1);
+      if(this.fastWindows>=3){this.quality=Math.min(1,this.quality+.05);this.fastWindows=0;}
+      this.frames=0;this.since=ms;
+    }
+    // Reduce supersampling first. Keep the canvas at native resolution
+    // on high-DPI displays unless both the pixel and time budgets run out.
+    const pixels=this.lens?5800000:2400000;
+    const scale=Math.min(2,devicePixelRatio,Math.sqrt(pixels/(w*h)))*
+      (this.lens?Math.min(1,this.quality/.78):this.quality);
+    const width=Math.round(w*scale),height=Math.round(h*scale);
+    if(canvas.width!==width||canvas.height!==height)renderer.setSize(width,height,false);
+    camera.aspect=w/h;
+    camera.updateProjectionMatrix();
+    // Some devices advance currentTime in blocks longer than a video
+    // frame. Interpolate between observations, always locking back to
+    // the output clock on pause, discontinuities and hidden-tab returns.
+    const audible=player?.now??0;
+    const estimate=this.audioTime+(ms-this.last)*.001;
+    const time=running && Math.abs(estimate-audible)<.033?
+      estimate+(audible-estimate)*.16:audible;
+    this.audioTime=time;
+    director.frame(player,still,time);
+    const shot=director.caption(player);
+    if(this.caption!==shot){
+      $('shot').textContent=this.caption=shot;
+      $('shot').hidden=director.mode!=='auto'||!!director.manual;
+    }
+    rig.perform(player,time,still);
+    const focus=director.shot.tracks?director.last.distance:0;
+    if(this.lens)this.lens.draw(renderer,rig,camera,focus,width,height,running&&!still,director.shot,this.quality);
+    else{
+      rig.surfaces.uniforms.reflectionStrength.value=0;
+      renderer.render(rig.scene,camera);
+    }
+    this.dirty=false;
+    this.last=ms;
+    if(running)this.raf=requestAnimationFrame(this.render);
+  }
+  cameraMode(){
+    const manual=!!this.director.manual;
+    $('camera').value=manual?'':this.director.mode;
+    $('camera-name').textContent=manual?'Free orbit':$('camera').selectedOptions[0].text;
+    $('home').hidden=!manual && this.director.mode==='auto';
+    $('cut').hidden=manual||this.director.mode!=='auto';
+    $('shot').hidden=manual||this.director.mode!=='auto';
+  }
+  controls(){
+    const canvas=this.canvas;
+    const select=mode=>{
+      this.director.select(mode,this.player);
+      this.cameraMode();this.draw();
+    };
+    $('camera').onchange=e=>select(e.target.value);
+    $('home').onclick=()=>select('auto');
+    $('cut').onclick=()=>{
+      if(this.player)this.director.cut(this.player,true);
+      else{
+        const shots=[...this.rig.shots.values()];
+        this.director.shot=shots[(shots.indexOf(this.director.shot)+1)%shots.length];
+      }
+      this.draw();
+    };
+    const orbit=(x,y,zoom=1)=>{
+      this.director.orbit(x,y,zoom);
+      this.cameraMode();this.draw();
+    };
+    const pointers=new Map();
+    const span=()=>{
+      const [a,b]=pointers.values();
+      return a&&b?Math.max(1,Math.hypot(a.x-b.x,a.y-b.y)):1;
+    };
+    canvas.onpointerdown=e=>{
+      if(!this.director?.last)return;
+      canvas.setPointerCapture(e.pointerId);
+      pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});
+    };
+    canvas.onlostpointercapture=e=>pointers.delete(e.pointerId);
+    canvas.onpointermove=e=>{
+      const p=pointers.get(e.pointerId);
+      if(!p)return;
+      const before=span(),x=e.clientX-p.x,y=e.clientY-p.y;
+      p.x=e.clientX;p.y=e.clientY;
+      if(pointers.size===2)orbit(0,0,before/span());
+      else if(x||y)orbit(x*.005,y*.004);
+    };
+    canvas.ondblclick=()=>select('auto');
+    canvas.onwheel=e=>{
+      if(!this.director?.last||(!e.ctrlKey&&!document.body.classList.contains('focus')&&!document.fullscreenElement))return;
+      e.preventDefault();orbit(0,0,Math.exp(clamp(e.deltaY,-150,150)*.002));
+    };
+    canvas.onkeydown=e=>{
+      const motion={ArrowLeft:[.11,0],ArrowRight:[-.11,0],ArrowUp:[0,.08],
+        ArrowDown:[0,-.08],'+':[0,0,.91],'=':[0,0,.91],'-':[0,0,1.1]}[e.key];
+      if(motion){orbit(...motion);e.preventDefault();}
+    };
+  }
+}

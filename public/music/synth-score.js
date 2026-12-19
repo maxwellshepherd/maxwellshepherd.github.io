@@ -608,7 +608,7 @@ export class SynthComposer {
       beatTimes,barTimes,bpm:this.bpm,meter:'4/4',beats:4,chords,energy,
       layers:[...new Set(events.map(e=>e.track))].map(track=>({role:'mel',track,enter:start,exit:end})),
       intensity:seq(17,i=>clamp(energy+(rise?.29*(i/16-.4):tail?-.23*i/16:head?.14*i/16:0)+(i%4===0?.045:-.026)-(4*i>cut?.32:0)-(passage&&i<4?.22:0),.08,1)),
-      electronic:true};
+      electronic:true,voices:{pad:this.voice.pad,pluck:this.voice.pluck,lead:this.voice.lead}};
     this.time=end;this.bar+=4;
     if(last){this.index++;this.bar=0;}
     return {info,events,decisions:this.decisions};
