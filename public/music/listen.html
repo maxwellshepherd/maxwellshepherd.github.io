@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Threshold · Listening test</title>
+<link rel="icon" href="mark.svg">
+<link rel="stylesheet" href="style.css">
+<style>
+body{background:radial-gradient(ellipse at top,#172d38,transparent 72%);min-height:100vh}
+main{width:min(690px,89vw);margin:auto;padding:clamp(24px,6vh,66px) 0 36px}
+.top,.status,.actions,.pick{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.top{border-bottom:1px solid #ffffff26;padding-bottom:18px;margin-bottom:clamp(32px,6vh,64px)}
+a{color:var(--gold);text-underline-offset:4px}a:hover{text-decoration:underline}
+.top a{font:400 28px var(--serif);text-decoration:none}
+h1{font-size:clamp(36px,6vw,55px);margin:12px 0 14px;letter-spacing:-.03em}
+p{color:#c3ced7;font-size:16px;line-height:1.55;text-wrap:pretty}
+#clips{margin:26px 0 20px;display:grid;gap:10px}
+#clips button{background:#9dc8d209;border:1px solid #afcbd640;color:var(--fg);border-radius:10px;overflow:hidden;min-height:70px;justify-content:start;gap:16px;padding:14px 22px;font-size:16px;position:relative}
+#clips button:first-child{margin-bottom:7px;background:#edcb9009;color:var(--gold)}
+#clips button:enabled:hover{border-color:#a5bcc6}
+#clips button:disabled{opacity:.58}
+#clips button:before{content:'';position:absolute;inset:0;width:var(--progress,0%);background:currentColor;opacity:.1}
+#clips button:after{content:'Play';margin-left:auto;color:var(--muted);font-size:14px}
+#clips button[aria-pressed=true]:after{content:'Stop'}
+#clips span{width:32px;height:32px;border:1px solid currentColor;border-radius:50%;display:grid;place-items:center;font-size:12px}
+#clips span:before{content:'▶';padding-left:2px}
+#clips [aria-pressed=true] span:before{content:'■';padding:0}
+.pick{margin-top:16px}
+.pick button,#next{border-radius:7px;min-height:46px;font-weight:600;font-size:15px;padding:0 22px;background:var(--gold);color:#14191f}
+.pick button{flex:1;background:#a5ddce}
+.pick button:disabled{opacity:.37;cursor:default}
+.status{color:var(--muted);font-variant-numeric:tabular-nums}
+#result{padding:18px 0;border-top:1px solid var(--line)}
+#result strong{font-size:20px;display:block;margin-bottom:5px}
+.actions{margin-top:20px;flex-wrap:wrap}
+#hint{font-size:14px}
+@media(max-width:460px){.top .eyebrow{font-size:10px}#clips button{padding:10px 14px;min-height:57px}.pick button{padding:0 12px}p{font-size:15px}}
+</style>
+<main>
+  <div class="top"><a href="./" aria-label="Back to Threshold">Threshold</a><span class="eyebrow">Listening test</span></div>
+  <div class="status"><span id="round" class="eyebrow"></span><span id="score"></span></div>
+  <h1>Which melody returns?</h1>
+  <p>Listen to the theme, then choose the passage that comes from the same piece. Both choices share a key, tempo and meter. A single piano plays all three lines.</p>
+  <div id="clips">
+    <button disabled aria-pressed="false"><span aria-hidden="true"></span>Theme</button>
+    <button disabled aria-pressed="false"><span aria-hidden="true"></span>Return A</button>
+    <button disabled aria-pressed="false"><span aria-hidden="true"></span>Return B</button>
+  </div>
+  <p id="hint" role="status">Preparing the piano…</p>
+  <div class="pick"><button disabled>Choose A</button><button disabled>Choose B</button></div>
+  <div id="result" hidden>
+    <strong></strong>
+    <p id="detail"></p>
+    <div class="actions"><a id="piece"></a><button id="next">Next round</button></div>
+  </div>
+</main>
+<script type="module" src="listen.js"></script>
+</html>

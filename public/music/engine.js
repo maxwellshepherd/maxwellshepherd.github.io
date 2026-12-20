@@ -9,46 +9,46 @@ const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 // mix layout: one entry per performer track (gain dB, pan, sends, sampler behaviour)
 // ---------------------------------------------------------------------------
 export const TRACKS = {
-  piano:        { inst: 'piano', gain: -4, pan: -0.05, send: 0.32, depth: 9000, release: 0.45, dyn: 12, hum: 0.004 },
-  piano_low:    { inst: 'piano', gain: -7, pan: -0.1, send: 0.38, release: 0.9, dyn: 12, hum: 0.005 },
+  piano:        { inst: 'piano', gain: -4, pan: -0.05, send: 0.32, depth: 9000, release: 0.45, dyn: 12 },
+  piano_low:    { inst: 'piano', gain: -7, pan: -0.1, send: 0.38, release: 0.9, dyn: 12 },
   vln_solo:     { inst: 'vln_solo', gain: 1.6, pan: -0.19, send: 0.57, depth: 8050, release: 0.46, dyn: 23, legato: true },
   vc_solo:      { inst: 'vc_solo', gain: -.15, pan: 0.17, send: 0.5, depth: 7700, release: 0.46, dyn: 23, legato: true },
-  vln_theme:    { inst: 'vln_sus', gain: 2.6, pan: -0.32, send: 0.38, release: 0.7, dyn: 24, legato: true },
+  vln_theme:    { inst: 'vln_sus', gain: 1.2, pan: -0.32, send: 0.34, depth: 8500, release: 0.7, dyn: 24, legato: true },
   vln_pad:      { inst: 'vln_sus', gain: -4.6, pan: -0.3, send: 0.42, release: 0.9, dyn: 26 },
   vln_high:     { inst: 'vln_sus', gain: -5, pan: -0.15, send: 0.55, long: 0.6, release: 1.4, dyn: 26 },
   vln_trem:     { inst: 'vln_trem', gain: -7, pan: -0.35, send: 0.5, release: 0.8, dyn: 22 },
-  vln_spic:     { inst: 'vln_spic', gain: 2.9, pan: -0.5, send: 0.33, depth: 7000, release: 0.12, dyn: 18, hum: 0.004 },
+  vln_spic:     { inst: 'vln_spic', gain: 2.9, pan: -0.5, send: 0.33, depth: 7000, release: 0.12, dyn: 18 },
   vla_pad:      { inst: 'vla_sus', gain: -4.2, pan: 0.15, send: 0.42, release: 0.9, dyn: 26 },
-  vla_spic:     { inst: 'vla_spic', gain: 2.9, pan: 0.2, send: 0.33, depth: 7000, release: 0.12, dyn: 18, hum: 0.004 },
+  vla_spic:     { inst: 'vla_spic', gain: 2.9, pan: 0.2, send: 0.33, depth: 7000, release: 0.12, dyn: 18 },
   vc_pad:       { inst: 'vc_sus', gain: -1.2, pan: 0.35, send: 0.4, release: 1.0, dyn: 26 },
   vc_theme:     { inst: 'vc_sus', gain: .1, pan: 0.24, send: 0.38, release: 0.7, dyn: 24, legato: true },
-  vc_spic:      { inst: 'vc_spic', gain: 1.8, pan: 0.45, send: 0.3, release: 0.15, dyn: 18, hum: 0.004 },
+  vc_spic:      { inst: 'vc_spic', gain: 1.8, pan: 0.45, send: 0.3, release: 0.15, dyn: 18 },
   basses:       { inst: 'cb_sus', gain: -1.6, pan: 0.21, send: 0.3, release: 1.0, dyn: 24 },
-  basses_spic:  { inst: 'cb_spic', gain: 1.4, pan: 0.3, send: 0.28, release: 0.2, dyn: 18, hum: 0.004 },
-  horns:        { inst: 'hn_sus', gain: -0.5, pan: -0.25, send: 0.6, depth: 6000, release: 0.8, dyn: 26, legato: true },
+  basses_spic:  { inst: 'cb_spic', gain: 1.4, pan: 0.3, send: 0.28, release: 0.2, dyn: 18 },
+  horns:        { inst: 'hn_sus', gain: -0.5, pan: -0.25, send: 0.47, depth: 6000, release: 0.8, dyn: 26, legato: true },
   horns_chords: { inst: 'hn_sus', gain: -3.8, pan: -0.2, send: 0.6, depth: 6000, release: 0.9, dyn: 26 },
   trumpets:     { inst: 'tpt_sus', gain: -0.5, pan: -0.19, send: 0.55, depth: 8000, release: 0.7, dyn: 26, legato: true },
   trombones:    { inst: 'tbn_sus', gain: -3.5, pan: 0.35, send: 0.55, depth: 6000, release: 0.8, dyn: 26 },
   tuba:         { inst: 'tba_sus', gain: -1.5, pan: 0.09, send: 0.45, depth: 6000, release: 0.8, dyn: 26 },
   organ:        { inst: 'org_loud_man', gain: -8.5, pan: 0, send: 0.45, release: 1.2, dyn: 20 },
   organ_soft:   { inst: 'org_q_man', gain: -6, pan: 0, send: 0.5, release: 1.2, dyn: 18 },
-  organ_arp:    { inst: 'org_loud_man', gain: -8, pan: 0.05, send: 0.45, depth: 6000, release: 0.25, dyn: 16, hum: 0 },
+  organ_arp:    { inst: 'org_loud_man', gain: -8, pan: 0.05, send: 0.45, depth: 6000, release: 0.25, dyn: 16 },
   organ_pedal:  { inst: 'org_loud_ped', gain: -2.4, pan: 0, send: 0.4, release: 1.5, dyn: 18, lp: 1800 },   // the pedal samples carry a 4 kHz whistle
-  clarinets:    { inst: 'cl_sus', gain: 0.4, pan: -0.1, send: 0.42, depth: 7000, release: 0.18, dyn: 20, hum: 0.004, legato: true },
-  flutes:       { inst: 'fl_sus', gain: -3.25, pan: -0.2, send: 0.45, depth: 7000, release: 0.18, dyn: 20, hum: 0.004, legato: true },
+  clarinets:    { inst: 'cl_sus', gain: 0.4, pan: -0.1, send: 0.42, depth: 7000, release: 0.18, dyn: 20, legato: true },
+  flutes:       { inst: 'fl_sus', gain: -3.25, pan: -0.2, send: 0.45, depth: 7000, release: 0.18, dyn: 20, legato: true },
   bassoons:     { inst: 'bsn_sus', gain: 0.65, pan: 0.15, send: 0.42, release: 0.6, dyn: 22, legato: true },
-  horns_stac:   { inst: 'hn_stac', gain: -4.2, pan: -0.3, send: 0.6, depth: 6000, release: 0.35, dyn: 20, hum: 0.004 },
-  tbn_stac:     { inst: 'tbn_stac', gain: -6.2, pan: 0.35, send: 0.55, depth: 6000, release: 0.35, dyn: 20, hum: 0.004 },
-  tpt_stac:     { inst: 'tpt_stac', gain: -4, pan: 0.15, send: 0.55, depth: 8000, release: 0.3, dyn: 20, hum: 0.004 },
-  harp:         { inst: 'harp', gain: 6.6, pan: -0.44, send: 0.45, depth: 7000, release: 1.0, dyn: 10, hum: 0.004 },
-  timpani:      { inst: 'timp_hit', gain: 8.2, pan: 0.1, send: 0.5, release: 2.0, dyn: 18, hum: 0.004 },
+  horns_stac:   { inst: 'hn_stac', gain: -4.2, pan: -0.3, send: 0.6, depth: 6000, release: 0.35, dyn: 20 },
+  tbn_stac:     { inst: 'tbn_stac', gain: -6.2, pan: 0.35, send: 0.55, depth: 6000, release: 0.35, dyn: 20 },
+  tpt_stac:     { inst: 'tpt_stac', gain: -4, pan: 0.15, send: 0.55, depth: 8000, release: 0.3, dyn: 20 },
+  harp:         { inst: 'harp', gain: 6.6, pan: -0.44, send: 0.45, depth: 7000, release: 1.0, dyn: 10 },
+  timpani:      { inst: 'timp_hit', gain: 8.2, pan: 0.1, send: 0.5, release: 2.0, dyn: 18 },
   timp_roll:    { inst: 'timp_roll', gain: -6.5, pan: 0.1, send: 0.5, release: 0.6, dyn: 24 },
-  piano_mel:    { inst: 'piano', gain: 3.2, pan: 0.05, send: 0.36, depth: 9000, release: 0.6, dyn: 12, hum: 0.004 },
-  oboe:         { inst: 'ob_vib', gain: -2.5, pan: 0.12, send: 0.45, depth: 8000, release: 0.5, dyn: 22, legato: true },
-  marimba:      { inst: 'marimba', gain: 6.7, pan: 0.25, send: 0.4, release: 0.6, dyn: 14, hum: 0.004 },
-  glock:        { inst: 'glock', gain: 3.3, pan: -0.25, send: 0.5, depth: 9000, release: 1.2, dyn: 12, hum: 0.004 },
-  vln_pizz:     { inst: 'vln_pizz', gain: 3.4, pan: -0.4, send: 0.4, release: 0.3, dyn: 16, hum: 0.004 },
-  vc_pizz:      { inst: 'vc_pizz', gain: 0, pan: 0.35, send: 0.35, release: 0.4, dyn: 16, hum: 0.004 },
+  piano_mel:    { inst: 'piano', gain: 3.2, pan: 0.05, send: 0.36, depth: 9000, release: 0.6, dyn: 12 },
+  oboe:         { inst: 'ob_vib', gain: -3.35, pan: 0.12, send: 0.4, depth: 6750, release: 0.5, dyn: 22, legato: true },
+  marimba:      { inst: 'marimba', gain: 6.7, pan: 0.25, send: 0.4, release: 0.6, dyn: 14 },
+  glock:        { inst: 'glock', gain: 3.3, pan: -0.25, send: 0.5, depth: 9000, release: 1.2, dyn: 12 },
+  vln_pizz:     { inst: 'vln_pizz', gain: 3.4, pan: -0.4, send: 0.4, release: 0.3, dyn: 16 },
+  vc_pizz:      { inst: 'vc_pizz', gain: 2.5, pan: 0.35, send: 0.29, release: 0.4, dyn: 16 },
 };
 // synth / sound-design buses
 const SYN = {
@@ -62,13 +62,6 @@ const SYN = {
 
 // per-sample trims for the percussion one-shots (the tenor drums are recorded far quieter than the bass drum)
 const PERC_GAIN = { drum_f: 2.2, drum_p: 2, drum_hi: 2 };
-
-function gauss(rng) {
-  let u = 0, v = 0;
-  while (u === 0) u = rng();
-  v = rng();
-  return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
-}
 
 // ---------------------------------------------------------------------------
 // algorithmic hall impulse response (band-wise exponential decay + early reflections)
@@ -123,6 +116,24 @@ function makeIR(ctx, rt60, predelay, seed, densityLP) {
 }
 
 // ---------------------------------------------------------------------------
+// Compressor lookahead and oversampling add latency between the
+// sampler and the device. Measure the browser's own path once per rate.
+const clockDelays=new Map();
+async function measureDelay(rate){
+  const ctx=new OfflineAudioContext(2,Math.ceil(.08*rate),rate);
+  const engine=new Engine(ctx);
+  engine._master();
+  const click=ctx.createBufferSource();
+  click.buffer=ctx.createBuffer(1,1,rate);
+  click.buffer.getChannelData(0)[0]=.5;
+  click.connect(engine.masterIn);
+  click.start(0);
+  const wave=(await ctx.startRendering()).getChannelData(0);
+  let peak=0;
+  for(let i=1;i<wave.length;i++)if(Math.abs(wave[i])>Math.abs(wave[peak]))peak=i;
+  return peak/rate;
+}
+
 export class Engine {
   constructor(ctx, { seed = 1 } = {}) {
     this.ctx = ctx;
@@ -141,7 +152,12 @@ export class Engine {
   // ---------------- loading ----------------
   async open(base, shared) {
     this.library = shared || this.library || new SampleLibrary(this.ctx,base,TRACKS);
+    const rate=this.ctx.sampleRate;
+    if(!this.ctx.startRendering && !clockDelays.has(rate)){
+      clockDelays.set(rate,measureDelay(rate).catch(()=>.012));
+    }
     await this.library.init();
+    if(!this.ctx.startRendering)this.outputDelay=await clockDelays.get(rate);
     this.meta=this.library.meta;
     this.inst=this.meta.instruments;
     this.perc=this.meta.perc;
@@ -159,7 +175,7 @@ export class Engine {
   }
 
   // ---------------- graph ----------------
-  build() {
+  _master() {
     const c = this.ctx;
     // A low shelf for the soundboard, a shallow low-mid cut and a little air.
     const eq = [
@@ -209,6 +225,11 @@ export class Engine {
     this.analyser = c.createAnalyser(); this.analyser.fftSize = 4096; this.analyser.smoothingTimeConstant = 0.8;
     this.volume.connect(this.analyser);
     this.volume.connect(c.destination);
+  }
+
+  build() {
+    const c=this.ctx;
+    this._master();
     // reverbs
     const rev = (rt, pd, seed, dlp, hp, ret, hs) => {
       const inp = c.createGain();
@@ -255,14 +276,16 @@ export class Engine {
     return { input, cfg, name };
   }
 
-  // gate all dry tracks (reverb tails keep ringing): hard cut and the pre-arrival "suck"
-  // Implemented per voice (a node that is always processing while its note sounds): robust in every browser,
-  // unlike automating an idle bus node.
+  // Dampen the last plucked notes and percussion into the rest.
+  // Hall tails continue, and new attacks use a fresh voice bus.
   gateOff(t0, t1) {
     this.gates.push([t0, t1]);
     for (const tr of Object.values(this.tracks)) {
       if (tr.cfg.nogate || !tr.kill) continue;
-      tr.kill.gain.setValueAtTime(1, t0); tr.kill.gain.linearRampToValueAtTime(0, t0 + 0.012);
+      const release=Math.min(.14,(t1-t0)*.42);
+      tr.kill.gain.setValueAtTime(1, Math.max(0,t0-.035));
+      tr.kill.gain.linearRampToValueAtTime(.28,t0+release*.4);
+      tr.kill.gain.linearRampToValueAtTime(0,t0+release);
       tr.kill = null;                       // later voices get a fresh node
     }
   }
@@ -297,7 +320,10 @@ export class Engine {
     const d0 = curve[0][1];
     const nl = I.layers.length;
     const sustain = I.kind === 'sustain';
-    let t = n.t + clamp(gauss(this.rng), -2.5, 2.5) * (cfg.hum ?? 0.009);
+    // The composer has already shaped the timing of the ensemble.
+    // Move the sample start, never the performed beat or the stage cue.
+    const earliest=c.currentTime+.005;
+    const at=Math.max(n.t,earliest);
     let so = n.startOffset || 0, fi = n.fadeIn || 0;
     const rel = n.legOut && cfg.legato ? .132 : (n.release ?? cfg.release);
     const leg = cfg.legato && n.legIn;
@@ -354,8 +380,13 @@ export class Engine {
     const weight=(d,li)=>lo===hi?1:Math.sqrt(clamp(1-Math.abs(posOf(d)-li),0,1));
     const parts=regs.map((r,k)=>[r,weight(d0,lo+k),r?Math.pow(2,(n.pitch-r.root)/12):1,offsets[k]])
       .filter(([r,w])=>r&&w>0);
-    const lead=this._attack(parts,fi,leg?8:bowed?10:12);
-    t=Math.max(t-lead,c.currentTime+.005);
+    const lead=this._attack(parts,fi||.004,leg?8:sustain?10:12,dur);
+    // Some takes have a quiet false start well before the tone speaks.
+    // Fade into the body of those notes, keeping the previous pitch clear.
+    const preparation=leg ? .042 : bowed ? .067 : .055;
+    const t=Math.max(at-(sustain?Math.min(preparation,lead):lead),earliest);
+    // Also trim the pre-roll if decoding finished inside it.
+    const skipped=Math.max(0,t-(at-lead));
     const dynRange=cfg.dyn||24;
     const solo=n.primary && ['flutes','bassoons'].includes(n.track)?1.7:0;
     // One-shot recordings already have a velocity difference. Interpolate
@@ -367,8 +398,11 @@ export class Engine {
     const ground=n.ground && n.track==='vc_pizz' ? 6.5-3*clamp((d0-.4)/.32,0,1) : 0;
     const gainOf=d=>db(velocity+solo+ground-dynRange*Math.pow(1-clamp(d,0,1),1.2));
     // Anchor the note end to the performed beat, not the pre-roll.
-    const end = t + lead + dur;
-    fi = Math.min(fi,lead+dur*.65);
+    const end = at + dur;
+    // Let the ramp finish just before the attack window. Otherwise a
+    // low note's first cycle can be lost to the fade.
+    const fade=skipped>.001 ? Math.max(.004,at-t-.010) : 0;
+    fi=Math.min(Math.max(fi-skipped,fade),at-t+dur*.65);
     const kill = this._voice(n.track);
     for (let li = lo; li <= hi; li++) {
       const reg = regs[li - lo];
@@ -384,12 +418,15 @@ export class Engine {
       }
       const g = c.createGain();
       const gp = g.gain;
+      // A source can begin on the sample just before the automation
+      // point. A nonzero initial gain would leak one unscaled sample.
+      gp.value=0;
       const amp = (d) => gainOf(d) * weight(d,li) * (reg.gain || 1);
       const a0 = amp(d0);
       if (fi > 0) { gp.setValueAtTime(0, t); gp.linearRampToValueAtTime(a0, t + fi); }
       else { gp.setValueAtTime(0, t); gp.linearRampToValueAtTime(a0, t + 0.004); }
       for (const [rt, v] of curve) {
-        const tt = t + lead + rt;
+        const tt = at + rt;
         if (rt<=0 || tt <= t+fi || tt >= end-.0001)continue;
         gp.linearRampToValueAtTime(amp(v), tt);
       }
@@ -400,49 +437,52 @@ export class Engine {
       gp.linearRampToValueAtTime(amp(last)*.28,end+tail*.45);
       gp.linearRampToValueAtTime(0,end+tail);
       src.connect(g); g.connect(kill);
-      src.start(t, off + offsets[li-lo]);
+      src.start(t, off + offsets[li-lo] + skipped*rate);
       src.stop(end + Math.max(0.03, rel) + 0.05);
       this.voices++;
       src.onended = () => { this.voices--; g.disconnect(); };
     }
-    this.onNote?.(n.track, n.pitch, t + lead, dur, d0, {curve,primary:n.primary});
+    this.onNote?.(n.track, n.pitch, at, dur, d0, {curve,primary:n.primary});
   }
 
-  // Cache the stereo RMS envelope once per region, including the body
-  // of the slowest bow. A mono sum would lose out-of-phase transients.
-  _env(reg) {
-    if (reg.env) return reg.env;
-    const buf = this.buffers[reg.f], sr = buf.sampleRate, hop = Math.round(0.002 * sr), off = Math.round((reg.off || 0) * sr);
-    const A = buf.getChannelData(0), B = buf.numberOfChannels > 1 ? buf.getChannelData(1) : A;
-    const n = Math.max(1, Math.min(1024, Math.floor((buf.length - off) / hop)));
-    const env = new Float32Array(n);
-    for (let k = 0; k < n; k++) {
-      const i0 = Math.max(0, off + (k - 1) * hop), i1 = Math.min(buf.length, off + (k + 1) * hop);
-      let s = 0;
-      for (let i = i0; i < i1; i++) { s += A[i]*A[i] + B[i]*B[i]; }
-      env[k] = Math.sqrt(s / Math.max(1, i1 - i0)) * (reg.gain || 1);
-    }
-    return (reg.env = env);
-  }
-  // Seconds from a voice's start to its perceptual attack: where the summed envelope of its layers, read from the
-  // start offset at the playback rate and under the fade-in, first comes within thrDb of the level it settles at.
-  _attack(parts, fi, thrDb) {
-    const H = 0.002, N = 300, out = new Float32Array(N);
-    let ref = 0;
-    for (let k = 0; k < N; k++) {
-      const u = k * H;
-      let v = 0;
-      for (const [reg,w,speed=1,so=0] of parts) {
-        const e=this._env(reg),j=Math.round((so+u*speed)/H);
-        const a=w*e[Math.min(j,e.length-1)];
-        v+=a*a;
+  // Measure the actual attack before scheduling. Velocity layers can
+  // reinforce or cancel each other, particularly in the low brass.
+  // Mix them at their played pitches before measuring stereo energy.
+  _attack(parts,fade,thresholdDb,duration=.35) {
+    const framesPerMs=24;
+    const ms=Math.ceil(Math.min(.35,duration)*1000);
+    const length=(ms+1)*framesPerMs;
+    const scratch=this.attackBuffer??=new Float32Array(2*351*framesPerMs);
+    scratch.fill(0,0,2*length);
+    for(const [reg,weight,speed=1,offset=0] of parts){
+      const buf=this.buffers[reg.f], left=buf.getChannelData(0);
+      const right=buf.numberOfChannels>1?buf.getChannelData(1):left;
+      const step=buf.sampleRate*speed/(framesPerMs*1000);
+      const level=weight*(reg.gain||1);
+      let pos=((reg.off||0)+offset)*buf.sampleRate;
+      for(let i=0;i<2*length && pos<left.length-1;i+=2,pos+=step){
+        const j=Math.floor(pos), f=pos-j;
+        scratch[i]+=level*(left[j]+f*(left[j+1]-left[j]));
+        scratch[i+1]+=level*(right[j]+f*(right[j+1]-right[j]));
       }
-      v=Math.sqrt(v)*Math.min(1,u/Math.max(fi,.004));
-      out[k] = v;
-      if (u <= 0.5) ref = Math.max(ref, v);
     }
-    const thr = ref * Math.pow(10, -thrDb / 20);
-    for (let k = 0; k < N; k++) if (out[k] >= thr) return k * H;
+    // Overlapping 2 ms windows. Ignore a swell after the key releases
+    // and interpolate the threshold crossing between adjacent windows.
+    const power=new Float32Array(ms+1);
+    let peak=0, prev=0;
+    for(let k=0;k<=ms;k++){
+      let sum=0;
+      for(let i=k*2*framesPerMs;i<(k+1)*2*framesPerMs;i++)sum+=scratch[i]*scratch[i];
+      power[k]=(prev+sum)*(k<fade*1000?(k/(fade*1000))**2:1);
+      peak=Math.max(peak,power[k]);
+      prev=sum;
+    }
+    const target=peak*10**(-thresholdDb/10);
+    if(power[0]>=target)return 0;
+    for(let i=1;i<=ms;i++)if(power[i]>=target){
+      const fraction=(target-power[i-1])/(power[i]-power[i-1]);
+      return (i-1+fraction)/1000;
+    }
     return 0;
   }
 

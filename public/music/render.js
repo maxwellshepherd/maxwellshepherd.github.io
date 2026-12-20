@@ -30,7 +30,7 @@ function pcm(buf,first){
   return {bytes:wav.length,peak};
 }
 
-export async function renderEvents(events,seconds,seed=1,from=0,mode='orchestra'){
+export async function renderAudio(events,seconds,seed=1,from=0,mode='orchestra'){
   // Render from time zero to preserve the exact dynamics, round-robin
   // samples, reverb and instrument tails at an arbitrary starting point.
   const start=Math.round(from*sr);
@@ -58,6 +58,11 @@ export async function renderEvents(events,seconds,seed=1,from=0,mode='orchestra'
   const startTime=performance.now();
   const buf=await ctx.startRendering();
   const elapsed=(performance.now()-startTime)/1000;
+  return {buf,start,elapsed,blocks};
+}
+
+export async function renderEvents(...args){
+  const {buf,start,elapsed,blocks}=await renderAudio(...args);
   return {...pcm(buf,start),elapsed,blocks};
 }
 

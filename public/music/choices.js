@@ -39,6 +39,7 @@ function summary(group,info) {
   const first=group[0];
   const get=key=>{const d=group.find(t=>t.label===key);return d?choice(d):null;};
   const L=label(first),w=choice(first);
+  for(const key of ['Musical idea','Missing note','Bass reply','Handoff'])if(get(key))return get(key);
   if(info.electronic){
     if(get('Tempo'))return tonality(info)+' in 4/4 time, '+info.bpm+' bpm';
     if(get('Pluck tone') && get('Pad tone'))return get('Pluck tone')+' · '+get('Pad tone');
@@ -62,11 +63,16 @@ function summary(group,info) {
   }
   if(get('Arc'))return capital(get('Arc'));
   if(get('Motif contour'))return 'A '+(get('Motif length')==='1 bar'?'one-bar':'two-bar')+' idea '+(contour[get('Motif contour')]||'begins the theme');
+  for(const key of ['Five-note answer','Solo return','First return'])if(get(key))return capital(get(key));
   if(get('Theme'))return get('Theme');
   if(get('Development'))return development[get('Development')]||capital(get('Development'));
   if(get('Ground bass'))return capital(get('Ground bass'));
   if(get('Dialogue'))return capital(get('Dialogue'));
-  if(get('Next section'))return (info.arcKey==='dialogue' && info.section==='arrival'?'The soloists return':meaning[info.section])+(get('Section length')?' for '+get('Section length'):'');
+  if(get('Next section')){
+    const heading=info.firstWave?'The theme passes to a soloist':
+      info.arcKey==='dialogue' && info.section==='arrival'?'The soloists return':meaning[info.section];
+    return heading+(get('Section length')?' for '+get('Section length'):'');
+  }
   const added=group.filter(d=>d.label.endsWith('who joins'));
   const removed=group.filter(d=>d.label.endsWith('bows out'));
   if(get('Theme doubling'))return capital(get('Theme doubling'))+' share the theme';

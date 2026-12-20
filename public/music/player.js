@@ -37,8 +37,22 @@ export class Player {
   }
 
   get now() {
-    if (!this.ctx) return 0;
-    return Math.max(0,this.ctx.currentTime - Math.min(.25,this.ctx.outputLatency || 0));
+    const c=this.ctx;
+    if (!c) return 0;
+    const fallback=c.currentTime-Math.min(.25,c.outputLatency||0);
+    if(this.mode!=='orchestra')return Math.max(0,fallback);
+
+    // Track the sample reaching the speakers, not the block being
+    // scheduled. The orchestra's mastering delay precedes the device.
+    if(c.state==='suspended' && this.audibleTime!=null)return this.audibleTime;
+    let output=fallback-(c.baseLatency||0);
+    const stamp=c.getOutputTimestamp?.();
+    if(stamp && stamp.performanceTime>0){
+      const elapsed=(performance.now()-stamp.performanceTime)/1000;
+      if(elapsed>=0 && elapsed<.25)output=Math.min(c.currentTime,stamp.contextTime+elapsed);
+    }
+    const t=output-(this.engine?.outputDelay||0);
+    return this.audibleTime=Math.max(this.audibleTime??0,t);
   }
 
   get current() {
@@ -79,7 +93,7 @@ export class Player {
       this.stopClock();
       if (old) {old.volume.disconnect();old.onNote=old.onEffect=null;}
       Object.assign(this,{mode,seed,engine,composer:comp,pre,infos:[],notes:[],effects:[],decisions:[],queue:[],
-        base:this.ctx.currentTime+.19,lastPrune:0,shifts:0,waiting:false});
+        base:this.ctx.currentTime+.19,audibleTime:null,lastPrune:0,shifts:0,waiting:false});
       this.origin=this.base+.3;
       engine.onNote=(track,pitch,t,dur,dyn,detail)=>this.notes.push({track,pitch,t,dur,dyn,...detail});
       engine.onEffect=(track,pitch,t,dur,dyn)=>this.effects.push({track,pitch,t,dur,dyn});

@@ -1,9 +1,21 @@
 // One high point per musical thought. Times are in beats. A sustained
 // arrival or a note leaning into its resolution can outweigh a higher
 // passing note. The same curve can be sampled by every player in a doubling.
-export function phraseShape(notes) {
+export function phraseShape(notes, gesture='swell') {
   const first=notes[0].at, last=notes.at(-1);
   const end=last.at+last.length;
+  const phase=t=>Math.max(0,Math.min(1,(t-first)/(end-first)));
+  // The same markings drive the electronic filter and the orchestral
+  // pressure curves. Sample stair steps at note boundaries, never mid-bow.
+  if(gesture==='strike')return {focus:0,arc:t=>Math.exp(-3.8*phase(t))};
+  if(gesture==='sigh'){
+    const focus=Math.min(1,notes.length-1), peak=notes[focus].at;
+    return {focus,arc:t=>t<peak?.66:1-.91*Math.sqrt(Math.max(0,(Math.min(t,end)-peak)/(end-peak)))};
+  }
+  if(gesture==='terrace')return {focus:notes.length-1,arc:t=>{
+    const i=Math.max(0,notes.findLastIndex(n=>n.at<=t+.0001));
+    return .14+.86*i/Math.max(1,notes.length-1);
+  }};
   let best=-Infinity, focus=0;
   for (const [i,n] of notes.entries()) {
     const before=notes[i-1], after=notes[i+1];

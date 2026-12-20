@@ -1,5 +1,6 @@
 import { pads, plucks } from './synth-palette.js';
 import { phraseShape } from './phrasing.js';
+import { approaches, orchestration, rotatingAccents } from './synth-writing.js';
 
 // A piece is planned in scale degrees. Each call to next performs four bars
 // of it. All durations in the writing routines are sixteenths, including rests.
@@ -40,9 +41,12 @@ const forms=[
   ['intro4','verse8','lift4','chorus8','refrain8','verse8','lift8','chorus8','break8','finale16','outro4'],
   ['intro4','verse8','lift8','chorus8','drop8','verse8','lift4','chorus8','bridge8','finale8','drop8','outro4'],
   ['intro4','verse8','chorus8','refrain8','bridge8','verse8','lift4','chorus8','drop8','finale8','outro4'],
-  ['intro4','verse8','lift4','drop8','chorus8','break8','lift4','drop8','bridge8','finale8','outro4']
+  ['intro4','verse8','lift4','drop8','chorus8','break8','lift4','drop8','bridge8','finale8','outro4'],
+  ['intro4','verse4','lift4','chorus8','drop12','verse4','lift4','chorus8','break4','finale8','outro4'],
+  ['intro4','verse12','chorus8','bridge8','verse8','lift4','chorus8','break8','finale8','outro4']
 ];
-const shapeNames=['A refrain after the chorus','A chorus into a drop','An early chorus','A drop before the chorus'];
+const shapeNames=['A refrain after the chorus','A chorus into a drop','An early chorus','A drop before the chorus',
+  'Two short verses around a long instrumental','A long verse and a quiet middle eight'];
 const gridNames=['Upbeats in pairs','Long note on the downbeat','A late entrance','Pushing ahead','Short calls','Quick pickup','A stop and a skip','A long first breath'];
 // Attack, time to release. Alignment with a strong beat is a property of
 // the phrase, not a random decision for each note.
@@ -80,25 +84,44 @@ const bassLines=[
   [[0,1.7],[2,1.5,12],[4,1.7],[6,1.6,12],[8,1.7],[10,1.4,12],[12,1.6],[14,1.65,12]],
   [[0,2.5],[3,1.5,12],[6,1.9],[9,1.4,12],[11,2.4],[14,1.5,7]]
 ];
-const textureNames=['A lone pluck with stereo echoes','A pluck over a soft chord','A bass pulse under plucked keys','A muted beat and keys'];
+const textureNames=['Space after the first call','The backing answers the pluck','A reply from the bass','A muted beat enters after the reply'];
 const leadNames=['A breathy vowel','A bright stack of saws','A sliding pulse wave','A chopped vowel'];
 const energies={intro:.26,verse:.52,lift:.68,chorus:.89,refrain:.86,break:.32,drop:.94,bridge:.45,finale:.98,outro:.35};
 const high=s=>['chorus','refrain','drop','finale'].includes(s);
 const quiet=s=>['intro','break','bridge','outro'].includes(s);
 
+// Two-bar drum parts. A song keeps its backbeat when the bass drops
+// out. The second bar gives the same groove a different pick-up.
+const grooves=[
+  {name:'Four on the floor',kick:[[0,4,8,12],[0,4,8,12]],back:[4,12],hats:[2,6,10,14]},
+  {name:'A skipping two-step',kick:[[0,6,10],[0,3,7,10]],back:[4,12],hats:[2,7,10,14],
+    bass:[[0,2.6],[5,1.65],[8,1.7],[11,2.6],[14,1.65,12]]},
+  {name:'Half time with a late kick',kick:[[0,6,11],[0,3,10,14]],back:[8],hats:[2,6,9,14],
+    bass:[[0,6.4],[7,1.5,12],[10,5.4]]},
+  {name:'Accents in groups of three, three and two',kick:[[0,6,12],[0,6,10,12]],back:[4,12],hats:[0,3,6,8,11,14],
+    bass:[[0,2.6],[3,2.6],[6,1.65,12],[8,2.55],[11,2.5],[14,1.65,12]]},
+];
+
 // The two-bar ideas were written separately. Sing them as one line now
 // that we know the ties, rests and exact overlaps with each bass note.
 // Keep the hook's contour, favour a step out of a dissonance, and let
 // a common tone or a ninth ring across the bar.
-function connectLine(line,loop,tonic) {
+function connectLine(line,loop,tonic,answer=false) {
   let paths=[{cost:0}];
   for (const [i,n] of line.entries()) {
     const prev=line[i-1], end=n.start+n.len;
     const target=prev?n.degree-prev.degree:0;
     const next=[];
-    for (let d=n.degree-2;d<=n.degree+2;d++) {
+    const adjacent=prev?.signature || line[i+1]?.signature;
+    const freedom=n.signature?0:adjacent?4:2;
+    for (let d=n.degree-freedom;d<=n.degree+freedom;d++) {
       const pitch=tonic+step(d);
       let cost=Math.abs(n.degree-d)*(n.j<=2?2.35:1.65), lean=false;
+      if (answer) {
+        if (!i && d!==n.degree)continue;
+        if (i===line.length-1)cost+=Math.abs(n.degree-d)*3;
+        cost+=Math.max(0,pitch-82,55-pitch)*4;
+      }
       for (let t=n.start;t<end;) {
         const bar=Math.floor(t/16), root=+loop[bar%4]-1;
         const stop=Math.min(end,16*(bar+1)), held=stop-t;
@@ -119,6 +142,13 @@ function connectLine(line,loop,tonic) {
           const joined=n.start-prev.start-prev.len<=1.25;
           value+=Math.max(0,leap-(joined?5:6))*(joined?1.8:1.2);
           if (joined && path.lean && leap>2) value+=1.15;
+          if (answer) {
+            // Rearticulating the hook is intentional. In a new reply,
+            // avoid getting stuck on a chord tone while aiming for it.
+            if(!move)value+=path.prev.d===d?12:3.2;
+            if(leap>5)value+=(leap-5)*2;
+            if(i===line.length-1 && leap>0 && leap<=2)value-=1.1;
+          }
           if (n.j>0) {
             if (Math.sign(move)!==Math.sign(target)) value+=1.15;
             if (!move && target) value+=1;
@@ -137,6 +167,40 @@ function connectLine(line,loop,tonic) {
   }
 }
 
+// Keep the call intact. On a return, write a new second two bars with
+// the original rhythm as a skeleton. The destination comes first, then
+// the singer works back towards the first note of the answer.
+function varyAnswer(line,offset,loop,tonic,mode,home,nextRoot) {
+  const answer=line.filter(n=>n.start>=offset+32).map(n=>({...n}));
+  if (answer.length<4) return line;
+  const last=answer.at(-1), root=+loop[3]-1;
+  const rising=mode==='rise';
+  const target=last.degree+(rising?2:mode==='fall'?-2:0);
+  const landing=seq(11,i=>last.degree+i-5).filter(d=>triad(root,d) && tonic+step(d)>=57 && tonic+step(d)<=82);
+  const cost=d=>Math.abs(d-target)+(triad(nextRoot,d)?0:1.4)+
+    (mode==='resolve' && mod(d,7)===home?-3:0)+(d===last.degree && mode!=='resolve'?2:0);
+  const goal=landing.sort((a,b)=>cost(a)-cost(b))[0];
+  if (mode==='space' || mode==='resolve') {
+    // Broaden one syllable, leaving the next strong beat clear.
+    const i=mode==='space'?1:answer.length-3;
+    const [a,b]=answer.slice(i,i+2);
+    a.len=Math.min(8,b.start+b.len-a.start)-.35;
+    answer.splice(i+1,1);
+  }
+  last.degree=goal;
+  if(mode==='resolve')last.len=Math.min(offset+62-last.start,last.len+1);
+  const approach=rising?-1:mode==='fall'?1:Math.sign(answer[0].degree-goal)||1;
+  const n=answer.length;
+  for (let j=n-2;j>=1;j--) {
+    const note=answer[j], distance=n-1-j;
+    const aim=goal+approach*Math.min(3,distance);
+    const center=distance===1?aim:Math.round((aim+note.degree)/2);
+    note.degree=clamp(center,answer[j+1].degree-3,answer[j+1].degree+3);
+  }
+  connectLine(answer,loop,tonic,true);
+  return line.filter(n=>n.start<offset+32).concat(answer);
+}
+
 // Transpose the rhythm and intervals of the hook's first few syllables
 // as one unit. Choose a starting note that belongs to the new chord.
 function quote(hook,root,tonic,centre,count) {
@@ -153,7 +217,7 @@ function quote(hook,root,tonic,centre,count) {
     }
     if (cost<score) { best=pitches; score=cost; }
   }
-  return best.map((d,i)=>({pitch:tonic+step(d),at:cell[i].start-cell[0].start}));
+  return best.map((d,i)=>({pitch:tonic+step(d),degree:d,at:cell[i].start-cell[0].start}));
 }
 
 export class SynthComposer {
@@ -161,6 +225,8 @@ export class SynthComposer {
     this.random=randomSource(seed);
     // Sound selection never advances the melody, harmony or drum RNG.
     this.toneRandom=randomSource(seed^0x72eb1a4f);
+    this.rhythmRandom=randomSource(seed^0x1d5ef28b);
+    this.writingRandom=randomSource(seed^0xa1937c51);
     this.piece=0; this.time=.3;
   }
   pick(a){return a[Math.floor(this.random()*a.length)];}
@@ -180,6 +246,9 @@ export class SynthComposer {
     if(this.voice)other[this.voice.style]*=.22;
     const style=this.draw(t,'layer','Sound',palette.map(p=>p.name),other);
     const bank=palette[style];
+    const weights=[[5,2,4,3],[8,3,1,1],[5,1,2,5],[1,7,3,3]][style];
+    this.groove=grooves[this.draw(t,'pattern','Drum feel',grooves.map(g=>g.name),
+      weights.map((w,i)=>grooves[i]===this.groove?w*.2:w),this.rhythmRandom)];
     this.bpm=bank.bpm[this.draw(t,'piece','Tempo',bank.bpm.map(b=>b+' bpm'))];
     this.unit=15/this.bpm;
     this.swing=bank.swing*(.75+.46*this.random());
@@ -196,32 +265,61 @@ export class SynthComposer {
       const index=this.draw(t,'layer',label,options.map(p=>p.name),weights,this.toneRandom);
       return options[index].id;
     };
+    const options=approaches.filter(a=>a!==this.approach);
+    this.approach=options[this.draw(t,'motif','Musical idea',options.map(a=>a.name),null,this.writingRandom)];
+    const {id,voices,rhythms,tunes}=this.approach;
     const pad=choose(pads,'pad','Pad tone');
     const pluck=choose(plucks,'pluck','Pluck tone',pad);
+    const textures=id==='minimal'?[2]:[0,1,2,3];
+    const introWeights=[[5,4,1,1],[2,2,3,2],[1,3,3,2],[1,1,3,5]][style];
     this.voice={style,pad,pluck,
       lead:this.draw(t,'layer','Lead tone',leadNames,[[7,1,2,1],[2,5,2,2],[2,2,7,1],[2,1,2,6]][style]),
       arp:this.draw(t,'pattern','Pluck pattern',arpNames),
       bass:this.pick([[1,2,1,0],[0,2,0,1],[3,1,3,2],[4,2,4,0]][style]),
-      intro:this.draw(t,'layer','Opening',textureNames,[[5,4,1,1],[2,2,3,2],[1,3,3,2],[1,1,3,5]][style]),
+      intro:textures[this.draw(t,'layer','Opening',textures.map(i=>textureNames[i]),textures.map(i=>introWeights[i]))],
       chord:this.pick([[0,0,2],[1,2,0],[0,2],[3,3,1]][style]),
       snare:this.pick(style===2?[1,1,0]:[0,0,1]),hat:this.pick([0,1,2]),
       air:.8+this.random()*.39
     };
-    const f=this.draw(t,'section','Song form',shapeNames,style===1?[1,5,1,3]:[5,3,3,1]);
+    const chooseIdea=items=>items[Math.floor(this.writingRandom()*items.length)];
+    this.attacks=chooseIdea(rhythms);
+    this.intervals=chooseIdea(tunes);
+    if(id==='clockwork'){
+      // Start the rotating pattern at a different accent. Move the notes
+      // with their accents, including the interval across the wrap.
+      const pivot=Math.floor(this.writingRandom()*5);
+      const rotate=(a,period)=>a.map((_,i)=>a[(i+pivot)%5]-a[pivot]+(i+pivot>=5?period:0));
+      this.attacks=rotate(this.attacks,10);
+      this.intervals=rotate(this.intervals,0);
+    }
+    this.verseTone=chooseIdea(voices);
+    this.verseStretch=chooseIdea(id==='drift'?[1,.75]:id==='minimal'?[1,1,1.25]:[1,1.25,1.5]);
+    const formWeights={
+      clockwork:[3,3,2,2,5,1],angular:[1,4,2,5,4,1],minimal:[4,3,2,3,5,1],
+      intimate:[3,1,4,1,1,6],drift:[4,1,3,1,1,5]
+    };
+    const f=this.draw(t,'section','Song form',shapeNames,formWeights[id]);
     this.plan=forms[f].map(item=>({name:item.replace(/\d/g,''),bars:parseInt(item.match(/\d+/)[0])}));
     this.index=0;this.bar=0;
-    const loops=this.minor?minorLoops:majorLoops;
+    const loops=this.minor?this.approach.minor:this.approach.major;
     const label=l=>[...l].map(c=>this.harmony(+c-1).name).join(' · ');
     this.verse=loops[this.draw(t,'harmony','Opening progression',loops.map(label))];
-    this.chorus=this.random()<.28?this.verse:this.pick(loops.filter(l=>l[0]!==this.verse[0]));
+    // A common tone lets the call survive the change of bass at the
+    // chorus. The two harmonies need not have the same root.
+    const paletteLoops=this.minor?minorLoops:majorLoops;
+    const routes=[...new Set(loops.concat(paletteLoops))].filter(l=>l!==this.verse &&
+      [0,2,4].some(d=>triad(+l[0]-1,+this.verse[0]-1+d)));
+    this.chorus=routes[this.draw(t,'harmony','Chorus progression',routes.map(label),
+      routes.map(l=>(loops.includes(l)?3:1)*(l[0]===this.verse[0]?1:3)))];
     this.lift=this.pick(lifts);this.bridge=this.pick(bridges);
     this.color=this.pick([0,1,1,2,3]);
     this.previous=null;
     const hookBar=this.plan.slice(0,this.plan.findIndex(p=>high(p.name))).reduce((sum,p)=>sum+p.bars,0);
     const hookLag=this.unit*16*hookBar;
-    this.shape=this.draw(t+hookLag,'motif','Shape of the hook',contourNames);
+    this.shape=this.draw(t+hookLag,'motif','Continuation of the hook',contourNames);
     this.grid=this.draw(t+hookLag,'motif','Phrasing',gridNames);
-    // Keep the same hook in memory while the arrangement changes around it.
+    // The hook supplies the call. The other sections supply their own
+    // continuations and cadences around that call.
     this.hook=this.melody(this.chorus,this.grid,this.shape,72);
     this.song=this.melody(this.verse,this.pick([2,7,5,3,0]),this.pick(contours.map((_,i)=>i)),66,true);
     this.rise=this.melody(this.lift,this.pick([4,5,6]),this.pick([1,3,7]),70,false,true);
@@ -234,7 +332,89 @@ export class SynthComposer {
     this.sing(this.rise,false);this.sing(this.middle,true);
     for(const [line,loop] of [[this.hook,this.chorus],[this.song,this.verse],
       [this.rise,this.lift],[this.middle,this.bridge]]) connectLine(line,loop,this.root);
+    this.developCall();
   }
+
+  // Choose the starting degree for the entire figure, including its
+  // transposed verse. Leave leaps and reattacks intact. Only the starting
+  // pitch is negotiable, so the solver cannot erase the identifying interval.
+  developCall(){
+    const {id}=this.approach, beats=this.attacks, shape=this.intervals;
+    const pitch=d=>this.root+step(d);
+    const lengths=beats.map((at,j)=>{
+      const room=(beats[j+1]??(at<12?14:21))-at;
+      if(id==='angular')return Math.min(room,j===2?2.5:1.45);
+      if(id==='minimal')return Math.min(room,j===2?2.1:2.65);
+      if(id==='clockwork')return Math.min(room,1.55);
+      return Math.min(room,id==='drift'?7:4.5);
+    });
+    const candidates=seq(23,i=>i-5).filter(d=>triad(+this.verse[0]-1,d) && triad(+this.chorus[0]-1,d));
+    const cost=d=>{
+      let score=Math.abs(pitch(d)-this.hook[0].pitch)*.55;
+      for(const [i,change] of shape.entries()){
+        const p=pitch(d+change);
+        score+=Math.max(0,62-p,p-82)*4;
+        for(const loop of [this.chorus,this.verse]){
+          const chord=+loop[Math.floor(beats[i]/16)]-1;
+          const clash=[1,5,6,8].includes(mod(step(d+change)-step(chord),12));
+          if(!triad(chord,d+change))score+=lengths[i]*(clash?1.1:.21);
+        }
+      }
+      return score;
+    };
+    const base=candidates.sort((a,b)=>cost(a)-cost(b))[0];
+    const cell=beats.map((at,j)=>({start:at,len:lengths[j],degree:base+shape[j],j,signature:true}));
+    // Exchange a two-bar opening without touching the answer. Shorten a
+    // dissonant passing note when it becomes exposed on a new harmony.
+    const place=(line,loop,at,notes,shift,stretch=1)=>{
+      const insert=notes.map((n,j)=>{
+        const start=at+Math.round(2*stretch*n.start)/2, d=n.degree+shift;
+        const ch=+loop[Math.floor(start/16)%4]-1;
+        const limit=triad(ch,d)?8:[1,5,6,8].includes(mod(step(d)-step(ch),12))?1.85:3.5;
+        const next=notes[j+1];
+        const gap=next?at+Math.round(2*stretch*next.start)/2-start:Infinity;
+        const len=Math.min(n.len*stretch,limit,16-start%16,gap);
+        return {...n,start,degree:d,pitch:pitch(d),len,j};
+      });
+      const until=Math.max(at+12,insert.at(-1).start+insert.at(-1).len+.5);
+      const result=line.filter(n=>n.start<at || n.start>=until);
+      const before=result.findLast(n=>n.start<at);
+      if(before)before.len=Math.min(before.len,at-before.start);
+      result.push(...insert);
+      result.sort((a,b)=>a.start-b.start);
+      connectLine(result,loop,this.root);
+      return result;
+    };
+    const floor=Math.min(...cell.map(n=>pitch(n.degree)));
+    const exit=pitch(cell.at(-1).degree);
+    const lower=floor>=72 || floor>=69 && exit>=75?-7:0;
+    this.hook=place(this.hook,this.chorus,0,cell,0);
+    this.song=place(this.song,this.verse,0,cell,lower,this.verseStretch);
+    // The second half of the verse compresses the call. The bridge turns
+    // it upside down in a broader rhythm after the first bar has passed.
+    // Place the *whole* transformation within reach of both neighbours.
+    // Inversion can otherwise put the last note two octaves from its answer.
+    const adapt=(notes,line,loop,at,stretch,centre)=>{
+      const root=+loop[Math.floor(at/16)%4]-1;
+      const before=line.findLast(n=>n.start<at)?.pitch;
+      const end=at+Math.max(12,stretch*(notes.at(-1).start+notes.at(-1).len)+.5);
+      const after=line.find(n=>n.start>=end)?.pitch;
+      const cost=d=>{
+        const ps=notes.map(n=>pitch(n.degree+d-base));
+        const gap=(a,b)=>b==null?0:Math.max(0,Math.abs(a-b)-5);
+        const reach=gap(ps[0],before)+gap(ps.at(-1),after);
+        return Math.abs(pitch(d)-centre)+reach*3+Math.max(0,58-Math.min(...ps),Math.max(...ps)-82)*10;
+      };
+      return seq(22,i=>i-5).filter(d=>triad(root,d)).sort((a,b)=>cost(a)-cost(b))[0]-base;
+    };
+    const head=cell.slice(0,3);
+    this.song=place(this.song,this.verse,64,head,adapt(head,this.song,this.verse,64,1,65));
+    this.rise=place(this.rise,this.lift,0,head,adapt(head,this.rise,this.lift,0,1,69));
+    const inverted=head.map(n=>({...n,degree:base-(n.degree-base)}));
+    this.middle=place(this.middle,this.bridge,16,inverted,adapt(inverted,this.middle,this.bridge,16,1.5,68),1.5);
+    this.hook=place(this.hook,this.chorus,64,head,adapt(head,this.hook,this.chorus,64,1,76));
+  }
+
   sing(line,sparse){
     for(let i=0;i<line.length;i++){
       const note=line[i], after=line[i+1];
@@ -339,9 +519,9 @@ export class SynthComposer {
   // Keep the tune but give the last return its own bass route. Test a
   // relative chord a third away, preserving both common tones. A held
   // fourth or a minor ninth against the new bass disqualifies the change.
-  substitute(k,original,previous){
+  substitute(k,original,previous,line){
     const start=(this.bar%8)*16+k;
-    const mel=this.hook.filter(n=>n.start<start+16 && n.start+n.len>start);
+    const mel=line.filter(n=>n.start<start+16 && n.start+n.len>start);
     const choices=[original], weights=[1];
     for(const d of [-2,2]){
       const root=mod(original+d,7);
@@ -365,8 +545,13 @@ export class SynthComposer {
     const {name:s,bars}=this.plan[this.index];
     const next=this.plan[this.index+1]?.name;
     const start=this.time, u=this.unit, end=start+64*u;
-    const loop=({chorus:this.chorus,drop:this.chorus,refrain:this.chorus,finale:this.chorus,
-      lift:this.lift,break:this.bridge,bridge:this.bridge})[s]||this.verse;
+    const progression=name=>high(name)?this.chorus:name==='lift'?this.lift:
+      name==='bridge'||name==='break'?this.bridge:this.verse;
+    const loop=progression(s);
+    const groove=this.groove;
+    const {id}=this.approach;
+    const minimal=id==='minimal', mechanical=id==='clockwork', angular=id==='angular';
+    const gentle=id==='intimate'||id==='drift';
     const first=this.bar===0,last=this.bar+4===bars;
     const repeat=this.plan.slice(0,this.index).some(p=>p.name===s);
     const loud=high(s), soft=quiet(s), style=this.voice.style;
@@ -375,13 +560,17 @@ export class SynthComposer {
     const lastHook=finale&&this.bar>=bars-8;
     const gathering=finale&&!lastHook;
     const thinBar=finale&&first;
-    const energy=energies[s]-(s==='verse'&&!repeat?.09:gathering?.18:0);
+    const energy=energies[s]-(s==='verse'&&!repeat?.09:gathering?.18:0)-(loud && (minimal||gentle)?.1:0);
     const texture=this.voice.intro;
+    const bassReply=head && texture>=2;
     const drums=loud||s==='verse'||rise||head&&texture===3||s==='bridge'&&!first;
     const bass=drums||head&&texture===2||s==='break'&&!first;
     const half=soft || s==='verse'&&!repeat&&first&&style!==1;
+    // Leave a hole precisely where the third attack should have landed.
+    const interrupt=last && !loud && high(next) && (rise || s==='verse' || s==='break' || s==='bridge');
+    const rift=interrupt && (minimal || angular || id==='intimate');
     const wait=last && (rise || high(next) && !loud || loud && quiet(next));
-    const cut=tail?57:wait?[58,60,62][this.draw(start+48*u,'section','Last bar',
+    const cut=tail?57:rift?48+this.attacks[2]:wait?[58,60,62][this.draw(start+48*u,'section','Last bar',
       ['A beat and a half of space','Leave the last beat open','A short breath before the change'],[1,2,1])]:64;
     const flourish=last && (loud||rise||next==='lift'||head);
     const time=step=>start+u*step;
@@ -399,48 +588,70 @@ export class SynthComposer {
     const full=lastHook||s==='chorus'&&repeat;
     let arpMode=(head||tail)?0:chopped?2:rise?0:soft?1:loud?this.pick([0,1,2]):first?1:0;
     if(s==='break' && first)arpMode=2;
-    const pad=(!head||texture===1||texture===3)&&(!tail||this.outro==='hold')&&(s!=='drop'||!first);
-    const stab=loud && (this.voice.chord!==0 || chopped || full)||style===3 && drums;
     const bassLine=style===3&&!loud?4:half?1:this.voice.bass;
     const openingVerse=s==='verse'&&first&&!repeat;
     const turning=s==='verse'&&first&&repeat;
     const passage=thinBar||turning;
-    const heavy=loud||s==='verse'&&!first||rise||s==='bridge'&&!first;
-    const stack=loud && !(chopped&&first) && !gathering;
+    const heavy=(angular || mechanical) && loud || minimal && chopped;
     const stutter=chopped||loud&&(style===1||style===3);
     const liftGap=rise&&last&&this.voice.arp%2===0;
-    const fill=(flourish || gathering&&this.bar===4) && drums;
-    const response=loud&&!chopped?this.draw(time(16),'motif','Answer to the hook',
+    const fill=(flourish || gathering&&this.bar===4) && drums && !rift && !minimal && !gentle;
+    const response=loud&&!chopped && !minimal && !(gentle && first)?this.draw(time(16),'motif','Answer to the hook',
       ['An echo on the high keys','A low synth reply','Let the lead ring out'],full?[4,4,1]:[3,2,3]):2;
     const arch=heavy?this.draw(time(liftGap?32:8),'layer','Bass filter',
       ['Long open sweeps','Pulses between kicks','A clipped bass figure'],chopped?[1,3,5]:loud?[3,5,2]:[5,3,1]):0;
-    const moving=(style===0||style===1)&&((loud&&!gathering)||s==='verse'&&!first||rise&&last);
     const breakBeat=drums && !head && !half && !rise?this.draw(time(40),'pattern','Turnaround',
       ['Stay on the beat','A double kick','Leave a gap for the snare'],loud?[6,3,1]:[4,3,2]):0;
+    if(interrupt)fact(48,'motif','Missing note','The call breaks off before its third note');
     if(first && !head){
       const parts={verse:repeat?'The verse returns with a busier rhythm':'The lead answers the opening figure',
-        lift:'The chords climb towards the hook', chorus:repeat?'The hook returns in layers':'The hook comes forward',
+        lift:'The chords climb towards the hook', chorus:repeat?'The hook returns with a new answer':'The complete call returns on the lead',
         refrain:'The hook breaks into short echoes',drop:'The bass comes forward under a chopped lead',
         break:'The kick drops out',bridge:'A new chord sequence opens up space',finale:'The hook returns over a quieter downbeat',
         outro:'The opening pluck plays us out'};
       fact(0,'section','Arrangement',parts[s]);
     }
-    if(lastHook&&this.bar===bars-8)fact(4,'section','Last eight bars','The bass and upper harmonies open up');
-    if(heavy)fact(liftGap?32:8,'layer','Bass colour',loud?'A wide detuned bass opens above the sub':'A second bass voice fades in');
-    if(moving)fact(20,'pattern','Sixteenths','The upper voices trade accents across the stereo field');
-    if(stack)fact(24,'layer','Upper register',stutter?'The chord swells between the kicks':'Sustained saw waves widen the chord');
-    if(bass && (!head||texture===2))fact(liftGap?32:0,'pattern','Bass rhythm',bassNames[bassLine]);
-    if(pad && !head)fact(16,'layer','Chords',stab?'Short chords cut across the sustained notes':'The pad moves to the nearest inversion');
-    if(!head && !tail)fact(32,'motif','Melodic reply',chopped?'A fragment of the hook repeats':rise?'The phrase rises':first?'The opening rhythm gets a different ending':'The melody turns back to the first phrase');
+    if(lastHook&&this.bar===bars-8)fact(4,'section','Last eight bars',minimal?'The first figure returns above the beat':'The tune finds its last answer');
+    // One sustained chord and one moving part at most. The first two
+    // bars establish a texture. Change hands with the answering phrase.
+    const backing=seq(4,b=>orchestration(id,{
+      b,head,tail,rise,loud,first,full,chopped,soft,texture,style,turning,outro:this.outro,
+      silent:rift && b===3
+    }));
+    const entry=key=>backing.findIndex(b=>b[key]);
+    if(entry('second')>=0)fact(entry('second')*16,'layer','Bass colour','A detuned bass opens above the sub');
+    if(entry('pulses')>=0)fact(entry('pulses')*16,'pattern','Sixteenths','The upper voices trade accents across the stereo field');
+    if(entry('wide')>=0)fact(entry('wide')*16,'layer','Upper register',stutter?'The chord swells between the kicks':'Sustained saw waves widen the chord');
+    if(bassReply)fact(16,'motif','Bass reply','The bass takes the opening rhythm');
+    else if(bass)fact(liftGap?32:0,'pattern','Bass rhythm',
+      minimal?'The bass repeats the three accents':mechanical?'Five accents cross the bar line':
+      gentle?'Long notes support the tune':groove.bass && !half?'The bass answers the kick in the second bar':bassNames[bassLine]);
+    if(!head && (entry('short')>=0 || entry('bed')>=0))fact(16,'layer','Chords',
+      entry('short')>=0?'Short chords mark the rhythm':'The pad moves to the nearest inversion');
+    const turn=lastHook?(last?'resolve':'rise'):gathering?'space':
+      chopped?(first?'space':'fall'):repeat&&s==='verse'?(first?'fall':'rise'):
+      repeat&&s==='chorus'?(first?'rise':'space'):rise&&last?'rise':null;
+    const answerName={rise:'The answer climbs',fall:'The answer falls',space:'A longer note opens a space',resolve:'The last answer settles towards home'};
+    if(!head && !tail)fact(32,'motif','Melodic reply',answerName[turn]??(rise?'The phrase rises':first?'The opening rhythm gets a different ending':'The melody turns back to the first phrase'));
     const barTimes=seq(5,k=>time(16*k)),beatTimes=seq(17,k=>time(4*k));
     const rest=s==='break' || s==='bridge';
     const phrase=rise?this.rise:rest?this.middle:loud?this.hook:this.song;
     const offset=this.bar%8*16;
-    const line=head||tail?[]:phrase.filter(n=>{
+    let line=head||tail?[]:phrase.filter(n=>{
       const k=n.start-offset;
       return k>=0 && k<cut && !(rest && first && (k<16||k>55)) &&
-        !(openingVerse && n.j===3 && k<24) && !(rise && last && k>=56);
+        !(openingVerse && !n.signature && n.j===3 && k<24) && !(rise && last && k>=56);
     });
+    const nextRoot=+(last?progression(next):loop)[0]-1;
+    if(turn)line=varyAnswer(line,offset,loop,this.root,turn,this.minor?5:0,nextRoot);
+    if(interrupt){
+      line=line.filter(n=>n.start<offset+48).map(n=>({...n,len:Math.min(n.len,offset+48-n.start)}));
+      const pair=quote(this.hook,+loop[3]-1,this.root,69,2);
+      for(const [j,n] of pair.entries()){
+        const start=offset+48+this.attacks[j];
+        line.push({start,len:Math.min(2,this.attacks[j+1]-this.attacks[j]),degree:n.degree,pitch:n.pitch,j,signature:true});
+      }
+    }
     const chords=[];
     const addColor=(root,chord,held,voicing)=>{
       if(this.color===0 || root===2 || (style===2 && !soft))return [];
@@ -458,62 +669,96 @@ export class SynthComposer {
     };
     for(let b=0;b<4;b++){
       const k=16*b;
+      const {wide,short,pulses,keys,bed,second}=backing[b];
+      const bare=rift && b===3;
+      const accents=rotatingAccents(this.bar*16+k,this.attacks);
       let root=+loop[b]-1;
       if(tail&&b===3)root=this.minor?5:0;
-      if(lastHook && (b===1||b===2||b===3&&last))root=this.substitute(k,root,chords[b-1].ch);
+      if(lastHook && (b===1||b===2||b===3&&last))root=this.substitute(k,root,chords[b-1].ch,line);
       const ch=this.harmony(root);
       ch.t=time(k);chords.push(ch);
       const held=line.filter(n=>Math.min(n.start+n.len-offset,k+16)-Math.max(n.start-offset,k)>=3);
       const v=this.voices(root,held);
-      const bassPitch=mod(this.root+step(root)-28,12)+28;
-      const color=pad?addColor(root,ch,held,v):[];
+      // Keep the first bass beneath the changed upper voices when the
+      // chord shares it. Avoid doubling a pedal with a second moving bass.
+      const pedal=(minimal || id==='drift') && b>0 && b<3 && bass && !head && !rise && !lastHook &&
+        chords[0].ch!==root && chords[b-1].bass===chords[0].bass && triad(root,chords[0].ch);
+      const bassPitch=pedal?chords[0].bass:mod(this.root+step(root)-28,12)+28;
+      const color=bed && !short && !pulses && (!loud || b%2) && !(tail&&b===3)?addColor(root,ch,held,v):[];
+      // The bass already owns the root. Keep the third and fifth,
+      // leaving an opening for the lead and its octave.
+      const pc=p=>mod(p-this.root-step(root),12);
+      const clear=p=>!held.some(n=>Math.abs(n.pitch-p)<=1);
+      const inner=[];
+      for (const p of v) {
+        if (bass && !pc(p))continue;
+        const i=inner.findIndex(q=>pc(q)===pc(p));
+        if (i<0)inner.push(p);
+        else if(clear(p) && (!clear(inner[i]) || inner[i]<54))inner[i]=p;
+      }
+      const chordNotes=inner.map(p=>!clear(p) && p>=65?p-12:p);
       const open=passage&&b<2?.46+.23*b:rise?(this.bar+b+1)/bars:tail?1-b*.25:head?.65+b*.1:1;
       const bright=this.voice.air*open*(openingVerse?.65:style===2?.85:1);
       if(k===32 && !tail)fact(k,'harmony','Third chord',ch.name);
-      if(pad){
-        const level=(loud?stab?.62:.83:head?.46:soft?.65:rise?.69:openingVerse?.34:.51);
-        const pitches=v.concat(color);
+      if(pedal){
+        ch.name+='/'+this.names[bassPitch%12];
+        fact(k,'harmony','Pedal tone','The upper voices change above a held bass');
+      }
+      if(bare){ch.bass=bassPitch;continue;}
+      if(bed){
+        const level=(loud?short?.63:.81:head?.46:soft?.65:rise?.69:openingVerse?.34:.51);
+        const pitches=(short || pulses ? v.filter(p=>p<60).slice(0,2):bass?chordNotes:v).concat(color);
         for(const [j,p] of pitches.entries()){
-          note('pad',k,15.85,p,level*(j===4?.56:j===3?.88:1),{bright:bright*(loud?1.25:soft?.6:.85),pan:(j%2?1:-1)*.12});
+          note('pad',k,15.85,p,level*(color.includes(p)?.56:j===3?.88:1),{bright:bright*(loud?1.1:soft?.6:.85),pan:(j%2?1:-1)*.12});
         }
       }
-      if(heavy && !(rise && last && b===3) && !(liftGap && b<2)){
-        const weight=loud?(chopped?1:gathering?.65:.94):.46;
+      if(second){
+        const weight=loud?(chopped?1:gathering?.58:wide?.78:.9):.46;
         const sweep=bright*(chopped?1.49:loud?1.2:.67);
         const slide=b?mod(bassPitch-chords[b-1].bass+6,12)-6:0;
-        const shapes=arch===2 ? (b%2?[[0,5.4],[6,4.7],[12,3.5]]:[[0,3.4],[4,6.8],[11.5,3.8]]) : [[0,15.84]];
+        const shapes=angular?this.attacks.slice(0,3).map((a,i)=>[a,Math.min(2.7,this.attacks[i+1]-a-.18)]):arch===2 ? (b%2?[[0,5.4],[6,4.7],[12,3.5]]:[[0,3.4],[4,6.8],[11.5,3.8]]) : [[0,15.84]];
         for(const [pos,len] of shapes){
           note('reese',k+pos,len,bassPitch,weight,{bright:sweep,slide:pos===0?slide:0,arch});
         }
       }
       ch.bass=bassPitch;
-      if(stack){
-        const voicing=v.slice(1).map(p=>p<60?p+12:p);
-        const tones=[...new Set(voicing)];
+      if(wide){
+        const tones=chordNotes.map(p=>p<56 && clear(p+12)?p+12:p);
         for(const [j,p] of tones.entries()){
-          const level=(full?.76:.64)*(j===2?.92:1);
+          const level=(full?.82:.73)*(clear(p)?1:.68);
           const spans=stutter?[[0,6.7],[8,3.15],[11,4.68]]:[[0,15.85]];
           for(const [pos,len] of spans)note('bloom',k+pos,len,p,level,{bright:bright*(full?1.3:1)});
         }
       }
-      if(moving){
+      if(pulses){
         const top=v[3],inner=v[2];
         const pattern=gates[this.voice.arp%3];
         for(const [idx,base] of [inner,top].entries()){
-          const p=base<64?base+12:base;
-          const gate=idx?pattern:pattern.slice(3).concat(pattern.slice(0,3));
+          const p=base<64 && clear(base+12)?base+12:base;
+          if(!clear(p) && idx)continue;
+          const gate=seq(16,i=>{
+            const step=mechanical?(accents.includes((i+(idx?0:1))%16)?1:.075):pattern[(i+(idx?0:3))%pattern.length];
+            return line.some(n=>n.start-offset===k+i)?step*.28:step;
+          });
           note('pulse',k,15.82,p,(loud?.83:rise?.68:.49)*(idx?1:.74),
             {bright:bright*(rise?1:.88),pan:idx?-.57:.57,gate});
         }
       }
-      if(stab && !(passage&&b===0) && !(gathering&&b%2===0)){
-        const strokes=[
+      if(short){
+        const strokes=mechanical?accents.map(i=>[i,.86]):minimal||angular?
+          this.attacks.slice(0,3).map(i=>[i,.8]):[
           [[0,5],[6,4],[12,3]],[[2,1.75],[6,1.75],[10,1.8],[14,1.9]],
           [[0,2.7],[3,2.6],[6,5.5],[12,3.6]],[[0,1.6],[3,2],[7,1.1],[10,1.6],[14,1.4]]
         ][this.voice.chord];
-        for(const [pos,len] of strokes)for(const p of v.slice(1))note('chords',k+pos,len,p,(loud?.8:.56)*(pos%2?.85:1),{bright});
+        for(const [pos,len] of strokes){
+          if(line.some(n=>n.start-offset===k+pos) && pos!==0)continue;
+          for(const p of chordNotes){
+            const pitch=wide && p>=60 && p-12>=48?p-12:p;
+            note('chords',k+pos,len,pitch,(loud?.84:.59)*(pos%2?.85:1),{bright});
+          }
+        }
       }
-      if(arpMode!==2 || turning&&b<2){
+      if(keys){
         const indices=arpPaths[this.voice.arp];
         // Introduce the hook before the singer enters. Bring it back on
         // the same instrument just before the final home chord.
@@ -531,7 +776,8 @@ export class SynthComposer {
         const options=seq(27,i=>i-5).filter(d=>triad(root,d)).map(d=>this.root+step(d)).filter(p=>p>=62 && p<=86);
         const tones=options.slice(0,4);
         const steps=style===2 || rise&&b>1 ? 16:8;
-        for(let j=0;j<steps;j++){
+        // The space after the pluck belongs to the call.
+        if(!preview)for(let j=0;j<steps;j++){
           const g=j*16/steps;
           if(steps===8 && style===0 && (this.voice.arp%3===1?g===2||g===10:this.voice.arp%3===2?g===6:g===12))continue;
           if(steps===8 && style===3 && g%6===4)continue;
@@ -539,20 +785,27 @@ export class SynthComposer {
           if(tail&&b===3 || head&&b===3&&g>10)continue;
           const p=tones[indices[j%8]]+(style===0 && this.voice.arp%2 && tones[3]<75?12:0);
           const gain=(head?.99:tail?.78:loud?.46:soft?.68:rise?.6:.52)*(j%3===0?1:.79)*(.94+.1*this.random());
-          if(preview && g<cell.at(-1).at+3)continue;
-          const under=line.some(n=>n.start-offset===k+g);
-          note('pluck',k+g,steps===8?1.6:1.1,p,gain*(under?.55:preview?.73:1),{pan:[-.38,.52,.18,-.54,.22,-.24,.44,-.21][j%8],bright});
+          const under=line.find(n=>n.start-offset<=k+g && n.start+n.len-offset>k+g);
+          if(under && (under.start-offset===k+g || Math.abs(under.pitch-p)<=1))continue;
+          if(steps===16 && under && g%2 && style!==2)continue;
+          note('pluck',k+g,steps===8?1.6:1.1,p,gain*(under?.8:preview?.73:1),{pan:[-.38,.52,.18,-.54,.22,-.24,.44,-.21][j%8],bright});
         }
       }
-      if(bass && !(rise&&last&&b===3) && !(liftGap&&b<2)){
-        let line=bassLines[bassLine];
-        if((half || passage&&b<2) && style!==3)line=b%2?[[0,11],[12,3.7]]:[[0,13.8]];
-        if(loud&&style===0&&bassLine===1&&(b%2||chopped))line=bassLines[2];
-        for(const [pos,len,extra=0] of line){
+      if((head?bassReply && (b===1 || !minimal && b===3):bass) && !(rise&&last&&b===3) && !(liftGap&&b<2)){
+        let bassNotes=bassLines[bassLine];
+        if((half || passage&&b<2) && style!==3)bassNotes=b%2?[[0,11],[12,3.7]]:[[0,13.8]];
+        else if(groove.bass && b%2)bassNotes=groove.bass;
+        else if(loud&&style===0&&bassLine===1&&(b%2||chopped))bassNotes=bassLines[2];
+        if(head && b===1 || minimal && !chopped || angular && !b){
+          bassNotes=this.attacks.slice(0,3).map((a,i)=>[a-this.attacks[0],Math.min(2.7,this.attacks[i+1]-a-.2),i===1?12:0]);
+        }else if(mechanical){
+          bassNotes=accents.map((pos,i)=>[pos,Math.min(1.75,(accents[i+1]??16)-pos-.15),i%3===1?12:0]);
+        }else if(gentle)bassNotes=id==='drift'||!loud?[[0,14.6]]:[[0,6.7],[8,5.5]];
+        for(const [pos,len,extra=0] of bassNotes){
           if(fill && b===3 && pos>=12)continue;
-          const walk=b===3&&pos>=14&&!extra && this.random()<.52;
-          const direction=+loop[0]-1>root?1:-1;
-          const p=walk?bassPitch+step(root+direction)-step(root):bassPitch+extra;
+          const walk=!mechanical && b===3&&pos>=14&&!extra && this.random()<.52;
+          const diff=mod(nextRoot-root+3,7)-3;
+          const p=walk && Math.abs(diff)>=2?bassPitch+step(root+diff-Math.sign(diff))-step(root):bassPitch+extra;
           note('bass',k+pos,len,p,(half?.84:.98)*(extra?.78:1),{bright:(half?.44:rise?.75:1)*bright,oct:!!extra});
         }
       }
@@ -564,37 +817,35 @@ export class SynthComposer {
         const tick=Math.max(0,k+pos+dt+jitter+(pos%2?this.swing:0));
         note(track,tick,len,pitch,dyn,params);
       };
-      if(drums){
-        let kick=style===3 && !loud ? (b%2?[0,3,7,10]:[0,6,10]) : [0,4,8,12];
-        if(half && style!==3)kick=style===2?[0,4,8,12]:[0,8];
-        if(style===3&&loud && b%2===1)kick=[0,4,7,10,12];
+      if(drums && (!head || b>=2 && !minimal) && !(gentle && !loud && first && b<2)){
+        const sparse=half || openingVerse || gentle || minimal;
+        let kick=groove.kick[b%2].slice();
+        if(sparse && !loud && !b)kick=kick.slice(0,2);
+        if(rise && !last)kick=[0,8];
         if(passage&&b===0)kick=thinBar?[0]:[0,10];
         if(passage&&b===1)kick=[0,6,8,12];
         if(rise && b===3&&last)kick=[0,4];
         if(liftGap&&b<2)kick=[];
-        if(openingVerse&&style===1)kick=b%2?[0,6,10]:[0,8];
-        if(b===2&&breakBeat===1)kick.push(14);
+        if(b===2&&breakBeat===1 && !kick.includes(14))kick.push(14);
         if(b===2&&breakBeat===2)kick=kick.filter(pos=>pos<11);
         for(const pos of kick)hit('kick',pos,16,head?.64:half?.81:pos%4?.7:loud?1:.91,1.8,{pump:half?.65:loud?1:.89});
-        if((!head || b>1) && !((openingVerse||passage)&&b===0))for(const pos of [4,12]){
+        if((!head || b>1) && !((openingVerse||passage)&&b===0))for(const pos of groove.back){
           if(fill&&b===3 && pos===12)continue;
           if((half||openingVerse||liftGap&&b<2) && style!==3)hit('snap',pos,20,.76,1.3);
           else hit('clap',pos,20,(loud?.96:.78)*(pos===4?.94:1),1.8,{kit:this.voice.snare});
         }
         if(b%2 && style===3)hit('snap',15,20,.42,.6);
         if((!half || b>0)&&(!openingVerse||b>=2)&&(!passage||b>0)){
-          for(let pos=0;pos<16;pos+=2){
-            const off=pos%4!==0;
-            if(half&&!off || fill&&b===3&&pos>=12)continue;
-            const openHat=off && !half && !rise && (loud || this.voice.hat===1||pos===14);
-            hit(openHat?'open':'hat',pos,24,(off?.82:.46)*(half?.69:1)*(.88+this.random()*.12),openHat?1.45:.55,{pan:off?.22:-.17,kit:this.voice.hat,tune:this.decorate()*1.4-.7});
+          for(let pos=0;pos<16;pos++){
+            const accent=mechanical?accents.includes(pos):groove.hats.includes(pos);
+            if(!accent && (pos%4 || sparse || !loud && b%2===0) || fill&&b===3&&pos>=12)continue;
+            const openHat=accent && !sparse && !rise && (pos>=14 || loud && pos===6 && b%2);
+            hit(openHat?'open':'hat',pos,24,(accent?.78:.39)*(half?.69:1)*(.88+this.rhythmRandom()*.12),openHat?1.45:.55,{pan:accent?.22:-.17,kit:this.voice.hat,tune:this.decorate()*1.4-.7});
           }
-          if(full||chopped||style===3||rise && b>1 || loud&&b%2){
-            for(let pos=1;pos<16;pos+=2)if(pos%4===3 || this.random()<.48)hit('shaker',pos,27,(pos%4===3?.68:.41),.58,{pan:-.45});
+          if(!sparse && (full||chopped||style===3||rise && b>1 || loud) && b%2 && !(fill&&b===3)){
+            for(let pos=1;pos<16;pos+=2)if(!groove.hats.includes(pos) && (pos%4===3 || this.rhythmRandom()<.28))
+              hit('shaker',pos,27,pos%4===3?.62:.36,.58,{pan:-.45});
           }
-        }
-        if(lastHook && b%2===1){
-          for(const pos of [2.5,6.5,10.5])hit('snap',pos,20,.37,.76,{pan:-.44});
         }
         if(fill&&b===3){
           const variant=this.draw(time(k+8),'pattern','Drum fill',['A pair of claps','A rising snare roll','A low tom answer'],rise?[1,6,1]:[3,1,3]);
@@ -608,7 +859,7 @@ export class SynthComposer {
     for (const start of [0,32]) {
       const group=line.filter(n=>n.start-offset>=start && n.start-offset<start+32);
       if (!group.length)continue;
-      const turn=group.filter(n=>!chopped || n.j!==1 && n.j!==5);
+      const turn=group.filter(n=>n.signature || !chopped || n.j!==1 && n.j!==5);
       if (!turn.length)continue;
       const end=Math.min(cut,start+32);
       const last=turn.at(-1);
@@ -616,7 +867,7 @@ export class SynthComposer {
         pitch:n.pitch,at:(n.start-offset)/4,length:Math.min(n.len,end+offset-n.start)/4,
         lean:!triad(chords[Math.floor((n.start-offset)/16)].ch,n.degree),
       }));
-      const {focus,arc}=phraseShape(syllables);
+      const {focus,arc}=phraseShape(syllables,rise?'terrace':start && gentle?'sigh':this.approach.shape);
       let lastNote=null;
       for(const n of group){
         const k=n.start-offset, p=n.pitch;
@@ -631,28 +882,27 @@ export class SynthComposer {
         const glide=lastNote && n.start-lastNote.start-lastNote.len<=1.1?
           clamp(lastNote.pitch-p,-5,5):accent?-.85:-.2;
         if(chopped){
-          const split=n.len>=4;
+          const split=!n.signature && n.len>=4;
           if(split&&!first)note('halo',k+.07,n.len-.1,p<74?p+12:p,.5*level,{glide:-.2});
           note('chop',k,split?1.62:Math.min(2.7,n.len*.78),p,level,
             {glide,form:n.j%3,primary:true,bright,ending:ending&&!split});
           if(split)note('chop',k+2,1.44,p,.72*level,{glide:-.4,form:n.j%3,primary:true,bright:bright*.8,ending});
         }else{
-          const timbre=rest||turning?4:gathering?2:openingVerse?[4,4,2,4][style]:s==='verse'&&!repeat?[4,0,2,4][style]:rise?[0,2,1,2][style]:this.voice.lead;
+          const timbre=rest?4:gathering?2:s==='verse'?this.verseTone:rise?[0,2,1,2][style]:this.voice.lead;
           const onset=Math.max(0,k+feel+(k%2?this.swing:0)+(peak&&k%4?.09:0));
           const gain=(loud?.98:rest?.78:openingVerse?.82:.9)*level*(.96+.07*this.decorate());
           const joined=!ending && n.start+n.len>=turn[j+1].start;
           // Shape the release with respect to the next onset. A repeated
           // syllable needs a fresh attack, a step can stay connected.
           const space=ending?.52:joined && turn[j+1].pitch===p?.46:accent?.18:.28;
-          const duration=Math.max(.65,k+n.len-onset-space);
+          const untilNext=(turn[j+1]?.start??Infinity)-offset-onset;
+          const duration=Math.min(Math.max(.65,k+n.len-onset-space),untilNext-.14);
           note('lead',onset,duration,p,gain,
             {bright,glide,timbre,form:(n.j+this.index)%3,primary:true,accent,ending,stress});
-          if((loud||rise&&last||rest) && n.len>=3.6 && (!rest||k>=20)){
-            const octave=p<74?12:0;
-            note('halo',onset+.1,duration-.1,p+octave,(full?.65:loud?.55:rest?.45:.36)*level,
-              {bright,glide:glide*.3,pan:.1});
-          }
-          if((full||loud&&!first) && accent && n.len>=2){
+          // One partner at a time. An exposed call, a duet on the
+          // answer, and space above the tune for the final descant.
+          const room=(!lastHook || k%32<16) && !minimal && !angular && !(gentle && first);
+          if(room && (full||loud&&!first) && k%32>=12 && accent && n.len>=2){
             // Voice the duet under the melody. At a change of chord use
             // a common tone if possible, otherwise release the harmony.
             const bar=Math.floor(k/16), boundary=16*(bar+1);
@@ -662,9 +912,12 @@ export class SynthComposer {
             const length=common.length?duration:Math.min(duration,boundary-onset);
             note('harmony',onset+.07,length-.09,this.root+step(lower),.66*level,
               {timbre,bright:.82,glide:glide*.25,pan:-.32});
-          }
-          if(loud && !gathering && (full||n.len>=3))note('double',onset,duration-.08,p-12,.76*level,
-            {bright:.88,glide:glide*.6,pan:.17});
+          }else if(room && (loud||rise&&last||rest) && p<74 && n.len>=3.6 && (peak||ending)){
+            note('halo',onset+.1,duration-.1,p+12,(full?.65:loud?.55:rest?.45:.36)*level,
+              {bright,glide:glide*.3,pan:.1});
+          }else if(room && loud && !gathering && (peak || full && n.len>=3) &&
+              !events.some(e=>e.pitch===p-12 && e.t<=time(k)+.02 && e.t+e.dur>time(k)))
+            note('double',onset,duration-.08,p-12,.76*level,{bright:.88,glide:glide*.6,pan:.17});
         }
         lastNote=n;
       }
@@ -687,40 +940,44 @@ export class SynthComposer {
     }
     // The effects are tied to actual section boundaries, including a
     // short cut before the downbeat. No riser runs across a piece change.
-    if(lastHook){
+    if(lastHook && !minimal && !angular){
       // Instead of doubling every syllable, let a high, slower line
       // move in the gaps. Prefer contrary motion at each chord change.
       let prev=this.descant??79;
-      for(let b=0;b<4;b++){
+      for(const b of [1,3]){
         const k=b*16;
         const root=chords[b].ch;
         const start=(this.bar%8)*16+k;
-        const melody=this.hook.filter(n=>n.start>=start&&n.start<start+16);
+        const melody=line.filter(n=>n.start+n.len>start&&n.start<start+16);
         const low=melody[0]?.pitch||70, high=melody.at(-1)?.pitch||72;
         const options=seq(21,i=>i).filter(d=>triad(root,d)).map(d=>this.root+step(d)).filter(p=>p>=74&&p<=86);
         const target=clamp(prev+(high>=low?-3:3),76,84);
-        const safe=options.filter(p=>melody.every(n=>n.len<3||![1,11].includes(mod(p-n.pitch,12))));
+        const safe=options.filter(p=>melody.every(n=>n.len<3||
+          (Math.abs(p-n.pitch)>=3 && ![1,11].includes(mod(p-n.pitch,12)))));
         if(!safe.length)continue;
         const p=closest(safe,target);
-        note('descant',k+(b%2?2:0),b%2?10:13.85,p,.66,{glide:clamp(prev-p,-3,3),pan:.28,bright:1.15});
+        note('descant',k+2,10,p,.66,{glide:clamp(prev-p,-3,3),pan:.28,bright:1.15});
         prev=p;
       }
       this.descant=prev;
     }else this.descant=null;
-    if((first&&loud) || (lastHook&&this.bar===8)){
-      note('crash',0,13,88,full?.91:.75);
-      note('impact',0,8,14,full?.95:.82);
+    const previous=this.plan[this.index-1]?.name;
+    if(!minimal && id!=='intimate' && ((first && loud && !high(previous)) || (lastHook && this.bar===8))){
+      if(!chopped || full)note('crash',0,13,88,full?.86:.67);
+      if(chopped || full || previous==='lift')note('impact',0,8,14,full?.95:.82);
     }
-    if(first&&!head&&(loud||soft||repeat))note('wash',0,19,90,loud?.8:.5);
+    if(first && soft && high(previous))note('wash',0,16,90,.56);
     if(gathering&&this.bar===4)note('rise',40,24,86,.86);
-    if(last && (high(next)||next==='lift'||head||rise)){
+    if(last && !loud && !rift && !minimal && id!=='intimate' && (high(next)||next==='lift'||head||rise)){
       const len=rise?30:high(next)?16:8;
       note('rise',cut-len,len,86,high(next)?.92:.51);
       if(high(next)){
         const dest=+this.chorus[0]-1;
         const p=this.root+step(dest)+12;
-        note('reverse',cut-7.5,7.45,p,.81);
-        note('reverse',cut-7.5,7.45,p+7,.53);
+        for(const pitch of [p,p+7]){
+          if(line.some(n=>n.start+n.len-offset>cut-7.5 && [1,11].includes(mod(n.pitch-pitch,12))))continue;
+          note('reverse',cut-7.5,7.45,pitch,pitch===p?.81:.53);
+        }
       }
     }
     if(tail){
@@ -734,7 +991,7 @@ export class SynthComposer {
       beatTimes,barTimes,bpm:this.bpm,meter:'4/4',beats:4,chords,energy,
       layers:[...new Set(events.map(e=>e.track))].map(track=>({role:'mel',track,enter:start,exit:end})),
       intensity:seq(17,i=>clamp(energy+(rise?.29*(i/16-.4):tail?-.23*i/16:head?.14*i/16:0)+(i%4===0?.045:-.026)-(4*i>cut?.32:0)-(passage&&i<4?.22:0),.08,1)),
-      electronic:true,voices:{pad:this.voice.pad,pluck:this.voice.pluck,lead:this.voice.lead}};
+      electronic:true,identity:id,voices:{pad:this.voice.pad,pluck:this.voice.pluck,lead:this.voice.lead}};
     this.time=end;this.bar+=4;
     if(last){this.index++;this.bar=0;}
     return {info,events,decisions:this.decisions};

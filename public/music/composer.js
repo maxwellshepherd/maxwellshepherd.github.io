@@ -2,6 +2,7 @@
 // and time each new phrase in the context of the one that precedes it.
 import { answerPhrase, approachCadence, bassPath, figurePitch, motifEcho, shapeLine, spreadChord } from './part-writing.js';
 import { phraseShape } from './phrasing.js';
+import { writeTheme, pendulumReturn, singingAnswer } from './orchestral-theme.js';
 
 export const PCN = ['C', 'C#', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B'];
 const SHARP_KEYS = new Set([2,4,7,9,11,6,1]);
@@ -347,6 +348,18 @@ export class Composer {
     P.energy = 0.15;
     this.piece = P;
     this.planForm(P, t);
+    P.idea=writeTheme(P,usableDeg);
+    if(P.idea.id!=='ground'){
+      // Report the finished theme after fitting the draft to its form.
+      this.decisions=this.decisions.filter(d=>!d.label.startsWith('Theme:') &&
+        !['Motif length','Motif contour','Motif rhythm'].includes(d.label));
+      for(const [i,part] of ['question','answer'].entries()){
+        const line=this.decisions.find(d=>d.label==='Theme harmony: '+part);
+        line.options=[{name:P.theme.chords.slice(i*4,i*4+4).map(d=>mkChord(P.tonic,P.mode,d).num).join(' '),p:1}];
+        line.chosen=0;
+      }
+    }
+    this.announce('motif','Musical idea',P.idea.name,t);
     this.cast(P,t);
   }
 
@@ -529,7 +542,11 @@ export class Composer {
     }
     if(P.chamber && role==='build'){e0=.31; e1=.56;}
     if (slot.es) { e0 *= slot.es; e1 *= slot.es; }
-    const S = { piece: P.no, role, bars, bar: 0, e0, e1, t0: t, phraseIdx: 0, slot, theme: slot.theme || null };
+    // The smaller crest in a two-wave piece is a change of soloist.
+    // Keep the massed entries, percussion and high register in reserve.
+    const firstWave=role==='arrival' && !slot.main;
+    if(firstWave){ e0=.55+jitter; e1=.71+jitter; }
+    const S = { piece: P.no, role, bars, bar: 0, e0, e1, firstWave, t0: t, phraseIdx: 0, slot, theme: slot.theme || null };
     // hypermeter: the section is cut into phrases that pair up as question and answer; theme sections open with 4 + 4
     const planOf = (n) => { const ps = (PLANS[n] || [[[n], 1]]).map(([p, w]) => [p, LYRICAL.has(role) && p.some((x) => x !== p[0]) ? w * 0.35 : w, p.join(' + ') + ' bars']); return ps.length > 1 ? this.pick('section', 'Phrase plan', ps, t) : ps[0][0]; };
     S.themeAt = {};
@@ -555,7 +572,7 @@ export class Composer {
     S.mode = P.mode;
     if (role === 'shadow' && MINORISH.has(P.homeMode)) S.mode = this.pick('harmony', 'Shadow colour', [['phrygian', 2, 'darken to Phrygian'], [P.homeMode, 2, 'stay ' + P.homeMode]], t);
     if (role === 'arrival' || role === 'afterglow' || (role === 'coda' && P.peaked)) {
-      if (!P.arrivalMode) P.arrivalMode = MINORISH.has(P.homeMode) ? this.pick('harmony', 'Arrival mode', [['ionian', 3, 'burst into major'], ['lydian', 0.8, 'lift to Lydian'], [P.homeMode, 2.2, 'stay dark']], t) : P.homeMode;
+      if (!P.arrivalMode) P.arrivalMode = !P.chamber && MINORISH.has(P.homeMode) ? this.pick('harmony', 'Arrival mode', [['ionian', 3, 'burst into major'], ['lydian', 0.8, 'lift to Lydian'], [P.homeMode, 2.2, 'stay dark']], t) : P.homeMode;
       S.mode = P.arrivalMode;
     }
     if (role === 'arrival' && slot.lift && this.chance('harmony', 'Key lift for the second wave', slot.lift, t, 'lift a step', 'stay')) { this.tonic = (this.tonic + 2) % 12; P.tonic = this.tonic; P.anchor += P.anchor + 2 > 77 ? -10 : 2; if (P.lastMelEnd) P.lastMelEnd += 2; }
@@ -573,13 +590,13 @@ export class Composer {
     for (let b = 0; b < bars; b++) { S.rub.push(RUBATO.has(role) ? r : 1); r = Math.max(0.985, Math.min(1.015, r + (this.rng() - 0.5) * 0.02)); }
     if (['song', 'build', 'arrival', 'afterglow', 'coda', 'still'].includes(role))
       S.pickup = this.pick('motif', 'Melody pickup', [[0, 3, 'the tune starts on the downbeat'], [1, 1.5, 'an eighth-note pickup'], [2, 2, 'a quarter-note pickup']], t);
-    if (!P.chamber && (role === 'arrival' || (role === 'build' && e1 > 0.7)))
+    if (!P.chamber && !firstWave && (role === 'arrival' || (role === 'build' && e1 > 0.7)))
       S.brass = this.pick('pattern', 'Brass accents', [['strong', role === 'arrival' ? 2.5 : 1.2, 'short chords on the strong bars'], ['rhythm', role === 'build' ? 2 : 1.2, 'rhythmic brass on the accents'], ['none', 1.5, 'sustained brass only']], t);
     if (role === 'arrival' && S.plan.length >= 4)
       S.pullBack = this.chance('section', 'Shape of the climax', 0.6, t, 'pulls back before its last statement', 'pushes straight through');
     if (role === 'song' && S.theme === 'full' && P.sections > 0 && P.arc!=='ground')
       S.bassWait = this.chance('layer', 'Basses wait for the answer', 0.4, t, 'yes, the tune starts without them', 'no');
-    if (!P.chamber && (role === 'arrival' || (role === 'build' && e1 > 0.7)))
+    if (!P.chamber && !firstWave && (role === 'arrival' || (role === 'build' && e1 > 0.7)))
       S.drums = this.chance('pattern', 'Ensemble drums', role === 'arrival' ? 0.6 : 0.35, t, 'low drums drive the beat', 'timpani only');
     S.motifOps = 0;
     if (role !== 'emerge' && role !== 'breath' && P.sections > 1 && this.chance('motif', 'Motif mutation', 0.3, t, 'mutate the motif', 'keep it')) this.mutateMotif(P, t);
@@ -735,7 +752,10 @@ export class Composer {
       const color = this.roll([['plain', 5], ['add9', 2.2], ['seventh', 1.2], ['sus', d === 4 ? 1.5 : 0.4]]);
       const isBorrowedV = borrow && d === 4 && fixed[i] === 4;
       const final = S.role === 'coda' && isLast && i === nCh - 1;
-      let ch = mkChord(T, mode, d, final ? 'add9' : isBorrowedV ? 'plain' : color, S.pedal ? T : null, isBorrowedV);
+      // Leave a ninth hanging in the more spacious pieces. Give a
+      // rhythmic or sharply articulated theme a clean triad instead.
+      const ending=P.cast.motion==='air' || P.motif.feel==='long' ? 'add9':'plain';
+      let ch = mkChord(T, mode, d, final ? ending : isBorrowedV ? 'plain' : color, S.pedal ? T : null, isBorrowedV);
       if (isBorrowedV) ch.strict = true;
       if (S.pedal && (!ch.pcs.includes(T) && (ch.strict || ch.pcs.some(pc=>pcDist(pc,T)===1)))) ch=withBass(ch,ch.root);
       // free chords may take a borrowed or chromatic colour; the slot before a dominant may become V of V
@@ -745,7 +765,7 @@ export class Composer {
         if (alt) ch = alt;
       }
       // a minor piece may end on a major chord
-      if (final && MINORISH.has(mode) && this.chance('harmony', 'Final chord', 0.35, at(i), 'a major chord, the light let in', 'minor to the end')) { ch = mkChord(T, 'ionian', 0, 'add9'); ch.feel = 'the light let in'; }
+      if (final && MINORISH.has(mode) && this.chance('harmony', 'Final chord', 0.35, at(i), 'a major chord, the light let in', 'minor to the end')) { ch = mkChord(T, 'ionian', 0, ending); ch.feel = 'the light let in'; }
       if (S.pedal && (ch.strict || ch.pcs.some(pc=>pcDist(pc,T)===1))) ch=withBass(ch,ch.root);
       ch.mode = mode;
       return ch;
@@ -765,7 +785,7 @@ export class Composer {
     // Preserve the tune but give the return its own harmonic direction.
     // Reharmonize one middle bar under a shared accented melody note,
     // protecting the downbeat of the question and the cadence of the answer.
-    if(half.endsWith('2') || S.theme==='reprise') {
+    if(!P.chamber && (half.endsWith('2') || S.theme==='reprise')) {
       const choices=[];
       for(const j of [1,2]){
         if(j===2 && !base && degs[3]!==4)continue;
@@ -789,12 +809,19 @@ export class Composer {
         this.announce('harmony','New harmony','the tune returns over '+mkChord(T,mode,d).name,t(j));
       }
     }
+    const unresolved=P.chamber && S.theme==='full' && base===4;
+    if(unresolved)degs[3]=degs[2];
     let chords = degs.map((d, i) => {
       const color = S.role === 'arrival' && i !== 3 ? this.roll([['plain', 3], ['add9', 2]]) : 'plain';
       const ch = mkChord(T, mode, d, color, S.pedal ? T : null); ch.mode = mode; return ch;
     });
-    const cadence = half.startsWith('ante') ? (degs[3] === 4 ? 'half' : 'open') : degs[2] === 4 ? 'authentic' : degs[2] === 3 ? 'plagal' : 'modal';
+    const cadence = unresolved?'open':half.startsWith('ante') ? (degs[3] === 4 ? 'half' : 'open') : degs[2] === 4 ? 'authentic' : degs[2] === 3 ? 'plagal' : 'modal';
     if(P.arc!=='ground'||base!==0) chords=this.invert(P,S,chords,cadence,t(1));
+    if(!base && P.idea.id==='pendulum'){
+      const bass=chords[0].bass;
+      chords[1]=withBass(chords[1],bass);
+      if(chords[2].pcs.includes(bass))chords[2]=withBass(chords[2],bass);
+    }
     P.prevChord = chords[3];
     const spans = [];
     chords.forEach((c, i) => { const last = spans[spans.length - 1]; if (last && last[2].name === c.name) last[1] = i + 1; else spans.push([i, i + 1, c]); });
@@ -857,7 +884,7 @@ export class Composer {
     P.figures = new Map();
   }
 
-  arrange(P, S, e, bars, sb, phI, tAt, isLast) {
+  arrange(P, S, e, bars, sb, phI, tAt, isLast, soloReturn) {
     const L = P.layers, C = P.cast;
     const question = phI%2===0, late = (sb+bars/2)/S.bars >= .5;
     const first = sb===0, opening = P.secIdx===0 && first;
@@ -903,7 +930,7 @@ export class Composer {
       const returning=shape==='arrival', growing=shape==='build';
       const lead=question!==returning?C.lead:C.reply;
       const partner=lead===C.reply?C.lead:C.reply;
-      const join=returning?(!first||!S.pullBack):growing?late&&!isLast:shape==='song'?!first:!isLast;
+      const join=!moment && (returning?(!first||!S.pullBack):growing?late&&!isLast:shape==='song'?!first:!isLast);
       tune(lead,0,growing && !late?'fragment':'all');
       if(join)tune(partner,0,'answer');
       if(first && (returning || shape==='song'))this.announce('layer','Dialogue',
@@ -1008,24 +1035,44 @@ export class Composer {
         if (first && bars>=3) tune(C.quiet,0,'fragment');
         break;
       case 'arrival': {
-        // The lift comes from the answer. The opening of the second
-        // statement leaves space again, even in a sixteen-bar tutti.
-        const pull = S.pullBack && phI===2 && !isLast;
-        const rich = !pull && (late || !question || peak && thrust);
+        if (S.firstWave) {
+          const voice=question?C.response:C.lead;
+          if(first)this.announce('layer','First return',pretty(voice)+' over plucked bass',tAt(0));
+          tune(voice);
+          if(!question)tune(C.response,0,'answer');
+          bass(question?'pizz':C.anchor);
+          pulse(C.pulse,question?'holes':'flow');
+          chord(held,question?1:0);
+          break;
+        }
+        if(soloReturn){
+          // Recall a voice from the first statement at the centre
+          // of the tutti. Leave a bar before the harmony comes back.
+          const solo=C.pair.includes(C.lead)?C.reply:C.lead;
+          this.announce('layer','Solo return','the melody returns to the '+pretty(solo),tAt(0));
+          tune(solo);
+          tune(C.response,1,'answer');
+          bass(C.anchor);
+          chord(held,1);
+          pulse(C.pulse,'holes',halfway);
+          break;
+        }
+        const rich = !first && (late || !question);
         const pair = C.pair;
-        if (first) this.announce('layer','Theme doubling',pair.map(pretty).join(' and '),tAt(0));
+        // Let the first player establish the question. Save the whole
+        // pair for its answer, with a longer solo in the airy pieces.
+        const join=first ? Math.min(bars-1,little || P.idea.id==='pendulum'?halfway:1) : 0;
+        if (first) this.announce('layer','Theme doubling',pair.map(pretty).join(' and '),tAt(join));
         const secondQuestion=moment==='ante2';
         tune(secondQuestion?pair[1]:pair[0]);
-        if (!pull) tune(secondQuestion?pair[0]:pair[1],0,secondQuestion || !peak && question?'ending':'all');
+        tune(secondQuestion?pair[0]:pair[1],join,secondQuestion?'ending':'all');
         if (peak && rich && isLast && !pair.includes('trumpets') && P.palette==='brass') tune('trumpets',0,'ending');
         bass('sustain');
         if (rich && !C.triplet && (thrust || P.palette==='strings')) bass('pulse');
         chord(held==='organ_soft'?'vla_pad':held);
-        if (!pull) chord(C.contrast);
-        if (rich && peak) chord(C.contrast==='horns_chords'?'vln_pad':'horns_chords');
-        if (rich && peak && !little && P.palette!=='keys') chord('trombones',question?halfway:0);
-        if (!pull) pulse(C.motion==='drive'?C.drive:C.pulse,little?'holes':'flow');
-        else pulse(C.pulse,'holes');
+        if (!first || thrust) chord(C.contrast,join);
+        if (rich && !little) chord(P.palette==='brass' || pair.includes('horns')?'trombones':'horns_chords',halfway);
+        pulse(thrust?C.drive:C.pulse,little?'holes':'flow');
         if (rich && peak) pulse(thrust?C.pulse:C.drive,'echo',first?halfway:0);
         if (secondQuestion || rich && question && !isLast && P.palette==='winds' ||
           moment==='cons2' && !pair.includes('trumpets') && P.palette!=='brass') tune(C.response,0,'answer');
@@ -1044,6 +1091,28 @@ export class Composer {
         bass(C.anchor);
         if (!isLast && !S.afterCut) pulse(C.pulse,'holes');
         break;
+    }
+    if(moment && P.chamber){
+      // Leave the delay between the knocks and the reply exposed.
+      desired.ost=[];
+      desired.pad=[];
+      if(!desired.bass.length)bass('sustain');
+      if(!question){
+        chord(held,1);
+        if(shape==='arrival')pulse(C.pulse,'holes',2);
+      }
+    }
+    if(moment && P.idea.id==='suspension' && question){
+      desired.ost=[];
+      if(shape==='song'){
+        desired.pad=desired.pad.slice(0,1);
+        tune(C.response,0,'answer');
+      }
+    }
+    if(moment && P.idea.id==='vault' && shape==='song' && question){
+      desired.pad=[];
+      desired.ost=[];
+      chord(held,1);
     }
     // One player cannot sing the tune and play an independent figure.
     const singers = new Set(desired.mel.map(l=>l.tr));
@@ -1064,7 +1133,8 @@ export class Composer {
           this.announce('layer',ROLE_NAME[r]+': who joins',pretty(tr),time);
           l=this.makeLayer(P,S,r,candidate,time);
           l.from=sb+at;
-        } else l.from=Math.min(l.from,sb);
+        } else if (shape==='arrival' && at>0) l.from=sb+at;
+        else l.from=Math.min(l.from,sb);
         l.age++;
         l.share=style; l.thin=style==='echo'; l.quiet=sparse;
         l.until=Infinity; l.dovetail=false;
@@ -1115,6 +1185,8 @@ export class Composer {
     const isLast = S.bar + bars >= S.bars;
     const kind = isLast ? 'final' : phI % 2 === 0 ? 'ante' : 'cons';
     const themeHalf = bars === 4 ? S.themeAt[phI] : undefined;
+    const soloReturn=!P.chamber && S.slot.main && S.pullBack && phI===2 && !isLast;
+    const lightReturn=soloReturn || S.firstWave;
     const t0 = this.t, beats = P.meter.beats, E = P.meter.E;
     const beatDur = 60 / S.bpm, barDur = beatDur * beats;
     const sb = S.bar;                 // frozen: S.bar advances at the end of the phrase, timestamps must not move with it
@@ -1150,7 +1222,9 @@ export class Composer {
     tempoMap(P.layers.ost.length > 0 || P.layers.bass.some((l) => l.kind === 'pulse' || l.kind === 'pizz'));
     const timeOf = (barF) => {
       const x = barF * beats;
-      if (x <= 0) return t0 + x * beatDur * st[0];
+      // An upbeat belongs to the previous phrase's final beat, even
+      // across a tempo change. A written pause breaks that connection.
+      if (x < 0) return t0 + x * (P.lastEnd===t0 ? P.lastBeat : beatDur*st[0]);
       if (x >= nB) return t0 + T[nB] + (x - nB) * beatDur * st[nB - 1];
       const i = Math.floor(x); return t0 + T[i] + (x - i) * beatDur * st[i];
     };
@@ -1158,7 +1232,15 @@ export class Composer {
     const quietNext = nextRole && ['still', 'afterglow', 'coda', 'new piece'].includes(nextRole);
     const ramp = (barF) => {
       let r = S.e0 + (S.e1 - S.e0) * Math.min(1, (sb + barF) / S.bars);
-      if (S.pullBack && phI === 2) r *= 0.8 + 0.2 * Math.min(1, Math.max(0, barF / bars));        // the climax pulls back, then rebuilds into its last statement
+      // Draw out of the preceding build, and let the full orchestra
+      // grow into the first answer instead of peaking on its first beat.
+      if (nextRole==='arrival' && !nextSlot.main) r*=1-.25*Math.max(0,barF-bars+1);
+      if (S.role==='arrival' && S.slot.main && !P.chamber && sb===0)
+        r*=.84+.16*Math.min(1,barF/bars);
+      if (S.pullBack && phI === 2) {
+        const depth=soloReturn?.38:.2;
+        r*=1-depth*(1-Math.min(1,Math.max(0,barF/bars)));
+      }
       if (S.role === 'arrival' && isLast && quietNext) r *= 1 - 0.27 * Math.max(0, (barF / bars - 0.56) / .44);   // and eases off as it ends
       return r;
     };
@@ -1168,7 +1250,7 @@ export class Composer {
     const e = ramp(0.5 * bars);
     P.energy = e;
     for (const l of P.layers.ost) l.thin = false;
-    this.arrange(P, S, e, bars, sb, phI, timeOf, isLast);
+    this.arrange(P, S, e, bars, sb, phI, timeOf, isLast, soloReturn);
     // re-time the phrase now the arranger has decided what plays through its end
     { const at = (l) => l.from - sb <= bars - 1 && l.until - sb >= bars - 0.01;
       tempoMap(P.layers.ost.some(at) || P.layers.bass.some((l) => (l.kind === 'pulse' || l.kind === 'pizz') && at(l)) || S.brass === 'rhythm'); }
@@ -1205,7 +1287,9 @@ export class Composer {
     // ---- transitions are decided before the notes, so the melody can carry over and runs can avoid the silence ----
     let cut = false, gate = false, gesture = 'none';
     if (!P.chamber && isLast && S.role === 'arrival' && nextRole === 'coda') cut = this.chance('section', 'End of the arrival', 0.6, timeOf(bars), 'a hard cut to silence', 'let it ring on');
-    if(P.chamber && (nextRole==='arrival' || nextRole==='build')){
+    if(nextRole==='arrival' && !nextSlot.main){
+      this.announce('section','Into the first return','the ensemble recedes under the soloist',timeOf(bars-1));
+    }else if(P.chamber && (nextRole==='arrival' || nextRole==='build')){
       gesture=this.pick('section',nextRole==='arrival'?'Into the arrival':'Into the build',
         [['gliss',1,'a short harp flourish'],['none',3,'a change of soloist']],timeOf(bars-1));
     }else if (isLast && nextRole === 'arrival') {
@@ -1225,6 +1309,8 @@ export class Composer {
     const toRegister=(n,lo,hi)=>{while(n<lo)n+=12;while(n>hi)n-=12;return n;};
     if (L.bass.length) P.prevBass=path.at(-1);
     const activeBass=L.bass.length>0;
+    const bowedBass=L.bass.some(l=>l.kind==='sustain');
+    const rhythmicBass=L.bass.find(l=>l.kind==='pulse' || l.kind==='pizz');
     for (const l of L.bass) {
       const [s0,s1]=span(l);
       if (l.kind==='pulse' || l.kind==='pizz') {
@@ -1234,14 +1320,15 @@ export class Composer {
           const bf=b+i/E;
           if (bf<s0 || bf>=s1 || endHold && bf>=bars-1) continue;
           const hit=starts.has(i);
-          if (!hit && (onGround || e<.55 || i===E-1 && b===bars-1 || i%2 && e<.85)) continue;
+          if (!hit && (bowedBass || onGround || e<.55 || i===E-1 && b===bars-1 || i%2 && e<.85)) continue;
+          if (bowedBass && !onGround && i===0 && !strongBeat(b))continue;
           const n=bassAt(bf);
           const p=onGround?n+12:toRegister(n,36,47);
           const dur=onGround ? (i===0 ? 1.55 : 1.08) : hit ? .78 : .54;
           const lv=lev('bass',bf)*(i===0?1.02:hit?.88:.65);
           note(l.track,bf,bf+dur/E,hit?p:p+12,lv,
             {release:onGround ? .19 : .105, ground:onGround});
-          if (hit && i===0 && e>.78 && strongBeat(b)) note('basses_spic',bf,bf+.83/E,n,lv*.91);
+          if (!bowedBass && hit && i===0 && e>.78 && strongBeat(b)) note('basses_spic',bf,bf+.83/E,n,lv*.91);
         }
         continue;
       }
@@ -1265,8 +1352,11 @@ export class Composer {
         const depth=toRegister(bn,28,45);
         if (l.kind==='sustain') {
           speak('basses',depth,.94,28,48);
-          if ((depth<36 || e>.45) && !L.mel.some(m=>m.track==='vc_theme')) speak('vc_pad',depth+12,.83,36,62);
-          if (arrival && S.slot.main && eAt(a)>.86 && (strongBeat(a)||isLast)) speak('tuba',toRegister(depth,33,46),.72,30,50);
+          const pulse=rhythmicBass && a>=span(rhythmicBass)[0];
+          const brass=arrival && S.slot.main && eAt(a)>.86 && strongBeat(a) && (isLast || P.palette==='brass');
+          if (brass) speak('tuba',toRegister(depth,33,46),.72,30,50);
+          else if (!pulse && (depth<36 || e>.45 && L.pad.length<2) && !L.mel.some(m=>m.track==='vc_theme'))
+            speak('vc_pad',depth+12,.83,36,62);
         } else if (l.kind==='pedal') {
           speak('organ_pedal',toRegister(bn,29,45),.82,28,48);
         } else {
@@ -1280,11 +1370,15 @@ export class Composer {
       }
     }
     // ---- melody: the theme when the plan calls for it, otherwise the motif, developed ----
+    // The melody and its doublings share these small deviations. Keep
+    // the written attack until we know who else is playing on that beat.
+    const inflections=new Map();
+    const onsetKey=t=>Math.round(t*10000);
     const melLayers = L.mel.filter((l) => { const [s0, s1] = span(l); return s1 > s0; });
     if (melLayers.length) {
       const line = [];
       const lead = melLayers[0], leadFrom = Math.max(0, lead.from - sb);
-      const pk = S.pickup || 0;
+      const pk = themeHalf && P.idea.id!=='ground'?0:S.pickup||0;
       const addPickup = (k, startBar, first, ch) => {
         const prevNote = line.length ? line[line.length - 1] : null;
         let okPk = false;
@@ -1298,25 +1392,35 @@ export class Composer {
         }
       };
       if (themeHalf) {
-        // the theme, exactly as composed (its degrees are translated into the current mode and chords)
+        // Translate the written theme or its variation into the current harmony.
         const half0 = themeHalf.startsWith('ante') ? 0 : 4 * E;
         // A second statement keeps the hook and its final note. Open
         // the inside of the phrase into a rising sequence or a turn.
         const reprise=themeHalf.endsWith('2');
-        const up=0;
-        const notes = P.theme.notes.filter((n) => n.pos >= half0 && n.pos < half0 + 4 * E);
-        const real = (n) => { const barF = (n.pos - half0) / E; let p = scaleStep(P.anchor - 7, n.deg + up, P.tonic, S.mode); const ch = chordAt(barF); if (n.snap && !ch.pcs.includes(pcOf(p))) p = nearestChordTone(p, ch, 2); return fitPitch(p, barF); };
+        const turning=arrival && P.idea.id==='pendulum';
+        const sung=arrival && half0 && P.idea.id==='song';
+        let notes = turning ? pendulumReturn(P.theme,themeHalf,P.idea.cycle,S.slot.main)
+          : sung ? singingAnswer(P.theme,reprise)
+          : P.theme.notes.filter((n) => n.pos >= half0 && n.pos < half0 + 4 * E);
+        if(turning && half0)this.announce('motif','Five-note answer',reprise?'invert the five notes in half time':'stretch the five notes into a singing line',timeOf(0));
+        if(P.chamber && half0){
+          if(S.theme==='full'){
+            notes=notes.filter(n=>n.mark!=='resolve');
+            this.announce('motif','Handoff','The second soloist enters a beat late and leaves the question open',timeOf(1/beats));
+          }else this.announce('motif','Handoff','The held neighbour finally settles on the tonic',timeOf(3));
+        }
+        const real = (n) => { const barF = (n.pos - half0) / E; let p = scaleStep(P.anchor - 7, n.deg, P.tonic, S.mode); const ch = chordAt(barF); if (n.snap && !ch.pcs.includes(pcOf(p))) p = nearestChordTone(p, ch, 2); return fitPitch(p, barF); };
         if (pk > 0 && S.role !== 'arrival' && notes.length) addPickup(0, 0, real(notes[0]), chordAt(0));
         let pd = null;
         for (const n of notes) {
           const barF = (n.pos - half0) / E; let p = real(n);
           const prev = line.length ? line[line.length - 1] : null;
-          if (prev && !prev[4] && p === prev[2] && pd !== null && n.deg !== pd) { const ch = chordAt(barF); for (let dd = 1; dd <= 4; dd++) { const c = p + Math.sign(n.deg - pd) * dd; if (ch.pcs.includes(pcOf(c))) { p = c; break; } } }
-          line.push([barF, barF + n.dur / E, p, Math.floor(barF / 2), false]); pd = n.deg;
+          if (!n.mark && prev && !prev[4] && p === prev[2] && pd !== null && n.deg !== pd) { const ch = chordAt(barF); for (let dd = 1; dd <= 4; dd++) { const c = p + Math.sign(n.deg - pd) * dd; if (ch.pcs.includes(pcOf(c))) { p = c; break; } } }
+          line.push([barF, barF + n.dur / E, p, Math.floor(barF / 2), false,n.mark]); pd = n.deg;
         }
-        if(reprise) {
+        if(reprise && !turning && !sung) {
           const response=themeHalf==='cons2';
-          const index=line.findIndex(([a,b],i)=>i>0 && a>=.6 && a<3 && (b-a)*E>=3-.001);
+          const index=line.findIndex(([a,b],i)=>!line[i][5] && i>0 && a>=.6 && a<3 && (b-a)*E>=3-.001);
           if(index>=0){
             const x=line[index];
             const end=x[1], start=end-2/E;
@@ -1327,12 +1431,13 @@ export class Composer {
               [end-1/E,end,step(response?2:0,end-1/E),x[3],false]);
           }else{
             // Let a busy figure broaden for the last statement.
-            const k=line.findIndex(([a,b],i)=>i>0 && i<line.length-2 && a>1 && a<2.7 && (b-a)*E<=2);
+            const k=line.findIndex(([a,b],i)=>!line[i][5] && !line[i+1]?.[5] && i>0 && i<line.length-2 && a>1 && a<2.7 && (b-a)*E<=2);
             if (k>=0) {line[k][1]=line[k+1][1];line.splice(k+1,1);}
           }
         }
         const label = S.theme === 'echo' ? (themeHalf==='ante'?'The opening question returns quietly':'An echo of the theme’s closing phrase') : themeHalf.endsWith('2') ? 'The theme returns in a new orchestration' : themeHalf === 'cons' ? 'The theme\'s answer'
           : P.chamber && S.theme==='tutti'?'The soloists switch places for the return'
+          : S.firstWave ? 'The theme passes to a soloist'
           : S.theme === 'tutti' ? (P.themeCount ? 'The main theme returns with the full orchestra' : 'The main theme, at last, with the full orchestra')
           : S.theme === 'reprise' ? 'The main theme returns, quietly' : P.themeCount ? 'The main theme returns' : 'The main theme is stated';
         this.decisions.push({ t: timeOf(0), level: 'motif', label: 'Theme', chosen: 0, options: [{ name: label, p: 1 }] });
@@ -1356,9 +1461,9 @@ export class Composer {
         let cursor=leadFrom*E, sentence=0, lastP=startHeight;
         const endChord=chordAt((window-.1)/E);
         const cadencePitch=nearestOf(endingTarget(P,S,kind,startHeight),endHold?[P.tonic]:endChord.pcs.slice(0,3),[endChord.root],9);
-        const add=(a,b,p,k)=>{
+        const add=(a,b,p,k,mark)=>{
           if (b-a<.1)return;
-          line.push([a/E,b/E,p,k,false]);
+          line.push([a/E,b/E,p,k,false,mark]);
           lastP=p;
         };
         const stepFrom=(p,d,pos)=>{
@@ -1401,13 +1506,15 @@ export class Composer {
             const degree=P.theme.notes[0].deg;
             anchor=nearestChordTone(scaleStep(P.anchor-7,degree,P.tonic,S.mode),harmony,4);
           }
-          const stretch=intimate && first && m.bars===1 || op==='augment' || endHold;
+          const signature=initial && !endHold && !harmony.strict && ['vault','exchange','pendulum','suspension'].includes(P.idea.id);
+          const stretch=!signature && (intimate && first && m.bars===1 || op==='augment' || endHold);
           const fragment=op==='fragment' || hint || !first && remaining<=E*1.5;
           const steps=m.steps.map((v,i)=>op==='invert'?-v:op==='answer' && i>0?Math.round(v*.5)-1:v);
           const cap=fragment?Math.min(steps.length,Math.max(2,Math.ceil(steps.length*.63))):steps.length;
           const len=Math.min(remaining,(stretch?2:1)*m.bars*E);
           const n0=line.length;
-          if (pk>0 && first && !leadFrom && !intimate && S.role!=='arrival') addPickup(0,0,anchor,harmony);
+          if(signature && P.idea.delay && len>P.idea.delay+2)cursor+=P.idea.delay;
+          if (!signature && pk>0 && first && !leadFrom && !intimate && S.role!=='arrival') addPickup(0,0,anchor,harmony);
           for(let k=0;k<cap && cursor<start+len;k++){
             const d=Math.min(start+len-cursor,m.durs[k]*(stretch?2:1));
             let p=stepFrom(anchor,steps[k],cursor);
@@ -1416,14 +1523,20 @@ export class Composer {
               const turn=stepFrom(p,Math.sign(steps[k+1]-steps[k])||1,cursor+d-1);
               add(cursor,cursor+d-1,p,sentence);
               add(cursor+d-1,cursor+d,turn,sentence);
-            } else add(cursor,cursor+d,p,sentence);
+            } else {
+              const knocks=signature && P.chamber && k<3;
+              const protectedNote=signature && (knocks || P.idea.id==='vault' && k<2 ||
+                P.idea.id==='pendulum' && k<4 || k===0);
+              const mark=knocks?'short':protectedNote?'step':undefined;
+              add(cursor,cursor+(knocks?Math.min(.76,d):d),p,sentence,mark);
+            }
             cursor+=d;
           }
           // Allow the answering desk to speak between a fragment and the
           // next statement. Leave the last eighth unplayed, never as filler.
           if(cursor<start+len && line.length>n0){
             const release=fragment && start+len-cursor>=2 ? 1:0;
-            line.at(-1)[1]=(start+len-release)/E;
+            if(!line.at(-1)[5])line.at(-1)[1]=(start+len-release)/E;
             cursor=start+len;
           }
           if (sentence && line.length>n0+1 && line[n0][1]-line[n0][0]>.3 && op==='answer') {
@@ -1443,7 +1556,7 @@ export class Composer {
         if (S.themeShift===undefined) {
           const pitches=P.theme.notes.map(n=>scaleStep(P.anchor-7,n.deg,P.tonic,S.mode));
           const middle=pitches.reduce((a,b)=>a+b,0)/pitches.length;
-          const target=S.role==='arrival' ? (P.chamber?72:77):69;
+          const target=S.role==='arrival' ? (P.chamber || S.firstWave?72:76):69;
           const good=[-12,0,12].filter(o=>Math.max(...pitches)+o<=86 && Math.min(...pitches)+o>=57);
           S.themeShift=good.sort((a,b)=>Math.abs(middle+a-target)-Math.abs(middle+b-target))[0]??0;
         }
@@ -1461,7 +1574,7 @@ export class Composer {
         line.push([end,bars,carry,line.at(-1)[3]+1,false]);
       }
       const lastInPiece=endHold;
-      const alt=arrival?75:70;
+      const alt=arrival && !lightReturn?75:70;
       const scale=ch=>MODES[ch.scale||S.mode].map(n=>pcOf(n+P.tonic));
       const solved=shapeLine(line,chordSpan,{E,beats,root:P.tonic,theme:!!themeHalf,
         previous:recent?P.lastMelEnd:null,altitude:alt,cadence:resolving,closing:lastInPiece,
@@ -1471,18 +1584,19 @@ export class Composer {
       // another sample attack. Preserve longer reiterations and accents.
       for(const x of solved) {
         const prev=line.at(-1);
-        if(prev && x[2]===prev[2] && !prev[4] && !x[4] && Math.abs(x[0]-prev[1])<.001 &&
+        if(prev && !x[5] && !prev[5] && x[2]===prev[2] && !prev[4] && !x[4] && Math.abs(x[0]-prev[1])<.001 &&
           ((x[1]-prev[0])*E<3.1 || ((x[0]%1)>.01 && (x[1]-prev[0])*E<5.1))) {
           prev[1]=x[1];
         }else line.push(x);
       }
-      if (lead.share!=='fragment' && (resolving || themeHalf?.startsWith('cons') || endHold))
+      if (!line.at(-1)[5] && !line.at(-2)?.[5] && lead.share!=='fragment' && (resolving || themeHalf?.startsWith('cons') || endHold))
         approachCadence(line,chordSpan,E,scale);
       // Phrase the melody with audible releases and short, idiomatic breaths.
       const last=line.at(-1);
       const release=lastInPiece ? .18 : arrival || S.role==='build' ? .08 : questionBreath(kind);
       const caesura=bars-release/beats;
-      if (lead.share!=='fragment')last[1]=Math.min(bars,Math.max(last[0]+.58/E,caesura));
+      if (lead.share!=='fragment' && !last[5])
+        last[1]=Math.min(themeHalf?last[1]:bars,Math.max(last[0]+.58/E,caesura));
       if (lastInPiece && last[0]>bars-.49 && line.length>1){
         const prev=line.at(-2);
         if(prev[0]<=bars-.85){prev[1]=bars-.6;last[0]=bars-.6;}
@@ -1492,15 +1606,19 @@ export class Composer {
         at:a*beats, length:(b-a)*beats, pitch,
         lean:!chordAt(a).pcs.includes(pcOf(pitch)) && Math.abs(pitch-line[i+1]?.[2])<=2,
       }));
-      const {focus,arc}=phraseShape(melody);
+      const contour=S.role==='build' && P.idea.id!=='ground'?'terrace':
+        P.chamber && themeHalf?.startsWith('cons')?'sigh':P.idea.shape;
+      const {focus,arc}=phraseShape(melody,contour);
       const pressing=S.role==='build' || S.role==='pulse';
       // All the desks borrow the same time. Hold the expressive note back
       // slightly and move through its approach, repaying the time by the
       // next bar. Structural downbeats and pick-ups stay put.
-      const timing=line.map(([a],j)=>{
-        if (a<=0 || !j || Math.abs(a-Math.round(a))<.001) return 0;
+      const pulsed=arrival || L.ost.length || rhythmicBass;
+      const freedom=pressing ? .004 : pulsed ? .008 : .018;
+      line.forEach(([a],j)=>{
+        if (a<=0 || !j || Math.abs(a-Math.round(a))<.001) return;
         const weight=j===focus || melody[j].lean ? 1 : j<focus && melody[j].length<1 ? -.55 : 0;
-        return weight*(pressing?.009:arrival?.017:.029);
+        if(weight)inflections.set(onsetKey(timeOf(a)),weight*freedom);
       });
       melLayers.forEach((l,li)=>{
         const [s0,s1]=span(l);
@@ -1526,31 +1644,45 @@ export class Composer {
           }
           return;
         }
-        const duty=li===0?1:li===1?.84:.7;
+        const duty=li===0?1:li===1?.78:.66;
         let previous=null;
         for(let j=0;j<line.length;j++){
-          const [a,b,p,k,isPk]=line[j];
+          const [a,b,p,k,isPk,mark]=line[j];
           if (a<s0-(isPk?.5:0) || a>=s1) continue;
           if (share==='ending' && a<bars/2)continue;
           
           let pitch=fold(tr,p+oct+sh);
-          if (previous!=null && Math.abs(pitch-previous)>=9) {
+          if (!mark && previous!=null && Math.abs(pitch-previous)>=9) {
             const adj=pitch+12*Math.sign(previous-pitch);
             if(adj>=RANGE[tr][0] && adj<=RANGE[tr][1])pitch=adj;
           }
           previous=pitch;
           const ending=j===line.length-1;
-          const space=ending?0:(wind?.067:.024);
-          const rest = !ending && !isPk && k!==line[j+1][3] && (wind || !arrival && kind==='ante');
-          const end=Math.max(a+.48/E,b-(space+(rest?.18:0))/beats);
+          const next=line[j+1];
+          const short=(b-a)*E<=1.05;
+          const pointed=mark==='short' || mark==='accent' && short || P.motif.feel==='dotted' && short && !isPk && !ending && !QUIET.has(S.role);
+          const sigh=P.motif.shape==='sigh' && next && p>next[2] && p-next[2]<=2;
+          const flowing=P.motif.feel==='flowing' || sigh;
+          const space=ending?0:pointed?.135:flowing?.012:wind?.067:.024;
+          const boundary=!ending && !isPk && k!==line[j+1][3];
+          const breakBeforeAnswer=boundary && b-a>=2/E && !pressing &&
+            (C.motion==='air' || S.theme==='reprise' || P.chamber && themeHalf);
+          const rest=boundary && (wind || !arrival && kind==='ante' || breakBeforeAnswer);
+          const breath=breakBeforeAnswer?(arrival?.28:.48):rest?.18:0;
+          const end=Math.max(a+.48/E,b-(space+breath)/beats);
           const length=end-a;
           const resolved=melody[j-1]?.lean;
-          const touch=isPk?.81:melody[j].lean?1.07:resolved?.92:length*E<1.1?.91:1;
-          const weight=j===focus?1.065:ending&&!pressing?.96:1;
-          const lv=lev('mel',Math.max(0,a))*weight*touch*duty;
-          note(tr,a,end,pitch,lv,{melody:true,primary:li===0,breath:rest||ending,arc,
-            delay:timing[j],untilDelay:ending||rest||Math.abs(b-line[j+1][0])>.001?0:timing[j+1],
-            release:tr==='piano_mel'?(ending?1.5:chordAt(a)===chordAt(b)?.95:.52):ending?.5:rest?.17:.21});
+          const touch=isPk?.81:melody[j].lean?1.07:resolved?.92:pointed?.84:sigh?1.04:length*E<1.1?.91:1;
+          const weight=mark==='accent'?1.27:mark==='short'?1.12:j===focus?1.065:ending&&!pressing?.96:1;
+          // A fortissimo section still has weak syllables. Keep room
+          // for the accent and lean away from the end of each slur.
+          const force=lev('mel',Math.max(0,a));
+          const stress=mark==='accent'||j===focus||melody[j].lean;
+          const bow=stress?1:boundary || ending?.92:short?.94:.97;
+          const lv=(force-.52*Math.max(0,force-.8))*weight*touch*duty*bow;
+          note(tr,a,end,pitch,lv,{melody:true,primary:li===0,breath:rest||ending||pointed,arc,mark,
+            slurTo:!ending && !rest && Math.abs(b-next[0])<.001 ? onsetKey(timeOf(next[0])) : null,
+            release:pointed?.09:tr==='piano_mel'?(ending?1.5:rest?.32:chordAt(a)===chordAt(b)?.95:.52):ending?.5:rest?.17:.21});
         }
       });
     }
@@ -1570,13 +1702,19 @@ export class Composer {
       if(!desks.length)continue;
       const notes=melNotes.filter(n=>n.b0<b-.01 && n.b1>a+.01);
       const pitches=notes.map(n=>n.pitch);
-      const want=desks.length===1 ? (activeBass && e<.26?2:3) : Math.min(7,desks.length+1+(e>.55?1:0)+(arrival && e>.88?1:0));
+      const sounding=ev.filter(n=>n.type==='note' && (n.bassVoice || n.melody || n.response) &&
+        Math.min(b,n.b1)-Math.max(a,n.b0)>=Math.min(.4,(b-a)*.6)).map(n=>n.pitch);
+      // Keep the middle transparent under a solo. A held tune and a
+      // bass already account for two voices of a four-part chord.
+      const peak=arrival && S.slot.main && eAt(a)>.86 && kind!=='ante';
+      const voices=activeBass && notes.length ? (peak?3:2) : 3;
+      const want=Math.max(desks.length,voices);
       for (let k=desks.length;k<want;k++){
         const desk=desks.filter(d=>d.count<3 && (d.l.track!=='trombones'||d.count<2))
           .sort((x,y)=>x.count-y.count||y.hi-x.hi)[0];
         if(desk)desk.count++;
       }
-      const parts=spreadChord(ch,desks,pitches,activeBass?bassAt(a):null,e,P.chordTop);
+      const parts=spreadChord(ch,desks,pitches,activeBass?bassAt(a):null,e,P.chordTop,sounding);
       P.chordTop=Math.max(...parts.flat());
       let canSuspend=!ch.strict && b-a>=1 && this.rng()<(SUS_P[S.role]??.12);
       for (let d=0;d<desks.length;d++){
@@ -1584,7 +1722,7 @@ export class Composer {
         const [from,until]=span(l);
         const lo=Math.max(from,a),hi=Math.min(b,until);
         if (hi<=lo)continue;
-        const levels=lev('pad',lo)*(desks.length>2?.92:1);
+        const levels=lev('pad',lo)*(desks.length>1?.9:1);
         const swell=hi-lo>=.95 && !tr.startsWith('organ');
         for(const [k,p] of parts[d].entries()){
           const key=tr+'-'+p;
@@ -1600,7 +1738,7 @@ export class Composer {
             && !parts.flat().some(x=>x!==p && pcDist(x,prev[k])<2)) {
             const hold=latest.get(tr+'-'+prev[k]);
             if(hold && Math.abs(hold.b1-a)<.001){
-              start=a+.78/beats;
+              start=a+(C.triplet || beats===2 ? 2/3 : .75)/beats;
               hold.b1=start;hold.dur=timeOf(start)-hold.t;
               canSuspend=false;
             }
@@ -1616,14 +1754,27 @@ export class Composer {
     // plays its pick-ups or lets the melody finish. Revoice without the
     // sudden octave flips caused by wrapping individual arpeggio notes.
     const motion=L.ost;
+    // Carry the rhythm of the first idea into the accompaniment, even
+    // in a passage without the tune. Each player keeps its own grid.
+    const motifAttacks=[];
+    let cursor=0;
+    for(const length of P.motif0.durs){
+      motifAttacks.push(cursor/E);
+      cursor+=length;
+    }
+    const counters=ev.filter(n=>n.response);
+    const lowHits=rhythmicBass?ev.filter(n=>n.track===rhythmicBass.track):[];
     const handoff=Math.max(1,Math.ceil(melNotes.at(-1)?.b1??0));
-    const quote=phI%2===0 && handoff<bars && !endHold && !gate &&
+    const quote=!(P.chamber && themeHalf) && phI%2===0 && handoff<bars && !endHold && !gate &&
       (handoff<bars-1 || gesture==='none') && !ev.some(n=>n.response && n.b1>handoff) &&
       motion.find(l=>{
         const [a,b]=span(l);
         return ['piano','harp','marimba'].includes(l.track) && a<=handoff && b>=handoff+1;
       });
-    for (const l of motion) {
+    // Reserve the reply first so a continuous figure cannot occupy
+    // every one of the answering player's attacks.
+    const players=motion.slice().sort((a,b)=>Number(b.share==='echo')-Number(a.share==='echo'));
+    for (const l of players) {
       const [s0,s1]=span(l);
       const n=l.slots;
       const airy=l.share==='holes', answer=l.share==='echo';
@@ -1675,11 +1826,17 @@ export class Composer {
           const length=Math.min(5,2+(sb+b)%4);
           groups=[]; for(let left=n;left>0;left-=length)groups.push(Math.min(length,left));
         }
+        const cellBar=(sb+b)%P.motif0.bars;
+        const stresses=motifAttacks.filter(x=>Math.floor(x)===cellBar).map(x=>Math.round((x-cellBar)*n));
         let pos=0;
         for(let g=0;g<groups.length;g++)for(let j=0;j<groups[g];j++,pos++) {
           const bf=b+pos/n;
           if(bf<s0 || bf>=s1 || endHold && bf>=bars-1)continue;
           const accent=j===0;
+          if(P.idea.id==='pendulum' && !answer && n===E && !onGround){
+            const phase=((sb+b)*E+pos)%P.idea.cycle;
+            if(phase!==0 && phase!==3 && !(arrival && pos===0))continue;
+          }
           const cadenceGap=b===bars-1 && (quietNext || S.role==='breath' || !arrival && S.role!=='build');
           if (cadenceGap && pos/n>.55 && !answer) continue;
           if (answer && (j!==groups[g]-1 || (g===0 && b%2===0)))continue;
@@ -1689,8 +1846,20 @@ export class Composer {
           if(winds && (pos===n-1 && b%2 || j>0 && n>9))continue;
           if (!accent && b===bars-1 && pos===n-1 && S.role!=='build' && !answer)continue;
           const sounding=above.find(m=>m.b0<=bf && m.b1>bf);
+          const stress=P.idea.id==='pendulum'?((sb+b)*E+pos*E/n)%P.idea.cycle===0:stresses.includes(pos);
+          const singing=sounding && (bf-sounding.b0)*beats<.27;
+          // In the light setting leave the foreground alone through
+          // short notes. A running figure breathes on the soloist's
+          // accents. In the driving setting it interlocks with the bass.
+          if (!onGround && (pos || !strongBeat(b))) {
+            if (singing && (answer || !accent || C.motion!=='drive'))continue;
+            if (sounding && C.motion==='air' && !stress && (sounding.b1-sounding.b0)*beats<1.2)continue;
+            if (C.motion==='drive' && lowHits.some(h=>Math.abs(h.b0-bf)<.001))continue;
+            if (counters.some(m=>Math.abs(m.b0-bf)<.25/n || !accent && m.b0<bf && bf<m.b1))continue;
+            if (motion.length>1 && !answer && ev.some(m=>m.figure && Math.abs(m.b0-bf)<.001))continue;
+          }
           const p=figurePitch(l,tones,pos,g,j,sb+b,answer,sounding);
-          const accentLevel=accent?(g===0?1.04:.95):.8;
+          const accentLevel=stress?1.09:accent?(g===0?.98:.9):.75;
           const firstSound=P.secIdx===0 && sb===0 && !sounding;
           // Let the soloist articulate the attack, then let the figure
           // surface again in the space under a long note.
@@ -1709,7 +1878,7 @@ export class Composer {
     const timpPitch=bf=>toRegister(bassAt(bf),31,42);
     const bigBar = b=>strongBeat(b) && (arrival||eAt(b)>.55);
     const drum=(kind,bf,level)=>ev.push({type:'perc',kind,t:timeOf(bf),lev:level});
-    if (!P.chamber && e>.52 && !QUIET.has(S.role) && S.role!=='breath') {
+    if (!P.chamber && !lightReturn && e>.52 && !QUIET.has(S.role) && S.role!=='breath') {
       const pat=S.timp||(S.timp=this.pick('pattern','Timpani pattern',[
         ['downbeat',3,'the first beat of the phrase'],['pickup',1.7,'an upbeat to the next phrase'],
         ['rolls',1.1,'rolls into the next chord'],['tacet',.75,'silent for this section']
@@ -1734,7 +1903,7 @@ export class Composer {
       }
     }
     // Brass punctuates holes in the line. Give the choir one spread chord.
-    if(S.brass && S.brass!=='none' && e>.61) {
+    if(!lightReturn && S.brass && S.brass!=='none' && e>.61) {
       const hornsFree=!L.mel.some(l=>l.track==='horns')&&!L.pad.some(l=>l.track==='horns_chords');
       const trumpetsFree=!L.mel.some(l=>l.track==='trumpets');
       const trbsFree=!L.pad.some(l=>l.track==='trombones');
@@ -1760,7 +1929,7 @@ export class Composer {
     }
     // Keep the fundamental under the orchestra, with no pitch scoop or new
     // attack on every bar. A common bass can sustain through a whole phrase.
-    if (!P.chamber && e>.49 && activeBass && (arrival || S.role==='build')) {
+    if (!P.chamber && !lightReturn && e>.49 && activeBass && (arrival || S.role==='build')) {
       for(let k=0;k<chordSpan.length;k++){
         const a=chordSpan[k][0];
         while(k+1<path.length && path[k]===path[k+1])k++;
@@ -1769,10 +1938,18 @@ export class Composer {
           lev:.032+.2*Math.pow(Math.max(0,(eAt(a)-.45)/.55),1.45),att:.125,rel:.17});
       }
     }
-    if (!P.chamber && arrival && sb===0) {
-      if (S.slot.main) ev.push({type:'boom',t:t0,lev:.39,root:toRegister(bassAt(0),26,37)});
-      drum('crash',0,S.slot.main?.64:.4);
-      if (S.slot.main && P.palette==='organ') drum('gong',0,.36);
+    if (!P.chamber && arrival && S.slot.main) {
+      // In the leaping theme the accent belongs on the landing of the
+      // leap. In a suspended theme save the cymbal for the answer.
+      const wait=P.idea.id==='suspension' || C.motion==='air';
+      if(phI===(wait?1:0)){
+        const accent=P.idea.id==='vault'?melNotes.find(n=>n.mark==='accent'):null;
+        const hit=accent?.b0??0;
+        if(!wait && C.motion==='drive')
+          ev.push({type:'boom',t:timeOf(hit),lev:.32,root:toRegister(bassAt(hit),26,37)});
+        drum('crash',hit,wait?.34:.49);
+        if(P.palette==='organ') drum('gong',hit,.32);
+      }
     }
     if (sb===0 && ['emerge','still'].includes(S.role) && P.palette==='keys') {
       ev.push({type:'shimmer',t:t0,dur:Math.max(3,timeOf(bars)-t0-.5),midi:P.anchor+12,lev:.002,att:2,rel:1.5});
@@ -1780,9 +1957,11 @@ export class Composer {
 
     // Transitions share the tempo map of the final phrase. Wind and string
     // runs follow the current chord, the roll lands on the incoming beat.
-    const gateAt=bars-.52/beats;
+    // Count the breath in the same subdivisions as the fill leading
+    // into it. Even a small offset here shifts the entire run.
+    const gateAt=bars-.5/beats;
     const endAt=gate?gateAt:bars;
-    if (!P.chamber && isLast && nextRole==='arrival') {
+    if (!P.chamber && nextRole==='arrival' && nextSlot.main) {
       const rb=Math.min(bars,2);
       const lastStart=Math.max(bars-rb,chordSpan.at(-1)[0]);
       if (gesture!=='fill')note('timp_roll',lastStart,endAt,timpPitch(lastStart),.8,{rise:.18,release:.14});
@@ -1791,8 +1970,9 @@ export class Composer {
         const v=voicing(chordAt(bars-.01),2,tr==='trombones'?44:50,tr==='trombones'?60:65,null);
         for(const p of v)note(tr,lastStart,endAt,p,.81,{rise:.3,release:.2});
       }
-      if (P.palette==='organ' && nextSlot.main)ev.push({type:'riser',t:timeOf(bars-rb),dur:timeOf(endAt)-timeOf(bars-rb),lev:.18});
-      if (nextSlot.main || !gate)ev.push({type:'perc',kind:'cym_roll',t:timeOf(bars),lev:nextSlot.main?.58:.37,lead:3.6});
+      if (P.palette==='organ')ev.push({type:'riser',t:timeOf(bars-rb),dur:timeOf(endAt)-timeOf(bars-rb),lev:.18});
+      if(C.motion!=='air' && P.idea.id!=='suspension' && P.idea.id!=='vault')
+        ev.push({type:'perc',kind:'cym_roll',t:timeOf(bars),lev:.46,lead:3.6});
       if (gate) ev.push({ type:'gate',t0:timeOf(gateAt),t1:timeOf(bars)-.004 });
     }
     const lastChord=chordAt(bars-.01);
@@ -1818,16 +1998,17 @@ export class Composer {
         if(i>=n/2)note('vla_spic',bf,bf+step,p-12,lv*.78,{release:.08});
       }
     } else if(gesture==='gliss'){
-      const n=P.chamber?7:12, sp=(P.chamber?1:1.4)/beats, runNotes=run(n,true);
-      // Give the high pluck room before the next attack. Limit the
-      // extra space to 120 ms even on a slow dotted beat in 6/8.
-      const space=gate?0:Math.min(.16/beats,.12/barDur);
-      const start=endAt-sp-space;
+      const n=P.chamber?7:12, runNotes=run(n,true);
+      // Sweep in even subdivisions of the prevailing pulse. Leave
+      // a quarter beat for the top string, a little more before a rest.
+      const divisions=beats===2 || C.triplet ? 12 : 8;
+      const step=1/(divisions*beats);
+      const start=endAt-.25/beats-(n-1+(gate?1:0))*step;
       for(let i=ev.length-1;i>=0;i--) if(ev[i].figure && ev[i].track==='harp' && ev[i].b0>=start-.001)ev.splice(i,1);
       // Let the last strings sound across the barline. Damp passing
       // tones sooner and respect any written silence before the arrival.
       for(let i=0;i<n;i++){
-        const bf=start+sp*i/n, pitch=runNotes[i];
+        const bf=start+step*i, pitch=runNotes[i];
         const until=gate?Math.min(endAt,bf+.15):bf+.15;
         const decay=lastChord.pcs.includes(pcOf(pitch)) ? .65 : .34;
         const release=gate ? .19 : decay+.78*(i/(n-1))**2;
@@ -1854,6 +2035,9 @@ export class Composer {
     // ---- dynamics: turn levels into the engine's per-note curves, following the phrase's shape along each note ----
     const out = [];
     const ONESHOT = new Set(['piano', 'piano_low', 'piano_mel', 'vln_spic', 'vla_spic', 'vc_spic', 'basses_spic', 'harp', 'timpani', 'marimba', 'glock', 'vln_pizz', 'vc_pizz', 'tbn_stac', 'horns_stac', 'tpt_stac']);
+    // Percussion, bass, chord and figure attacks pin a shared onset
+    // to the beat. Resolve both ends of a slur against the same map.
+    for(const n of ev)if(!n.melody && n.t!=null)inflections.delete(onsetKey(n.t));
     const byTrack = {};
     const seen=new Set();
     const sharedPatch={vc_theme:'vc',vc_pad:'vc',vln_theme:'vln',vln_pad:'vln',vln_high:'vln',
@@ -1865,9 +2049,19 @@ export class Composer {
       if(seen.has(key))continue;
       seen.add(key);
       if (n.melody) {
-        n.t+=n.delay;
-        n.dur+=n.untilDelay-n.delay;
-        delete n.delay; delete n.untilDelay;
+        const delay=inflections.get(onsetKey(n.t))||0;
+        n.t+=delay;
+        n.dur+=(inflections.get(n.slurTo)||0)-delay;
+        delete n.slurTo;
+      }
+      if(gate){
+        const left=timeOf(gateAt)-n.t;
+        if(left<.012)continue;
+        if(n.dur>=left){
+          n.dur=left;
+          n.b1=gateAt;
+          n.breath=true;
+        }
       }
       (byTrack[n.track] ||= []).push(n);
     }
@@ -1877,7 +2071,7 @@ export class Composer {
       for (const n of list) {
         // Retain headroom through the loudest tutti. Sample the long
         // phrase continuously under the smaller bow or breath on each note.
-        const pressure=bf=>n.arc ? .91+.18*n.arc(bf*beats) : 1;
+        const pressure=bf=>n.arc ? .87+.24*n.arc(bf*beats) : 1;
         const d0 = Math.min(n.arc?.94:1, Math.max(0.03, n.lev));
         if (!ONESHOT.has(track) && !n.stab) {
           const k = Math.max(2, Math.ceil(n.dur / (n.arc?.17:.3)));
@@ -1889,7 +2083,14 @@ export class Composer {
             if (n.rise !== undefined) v = n.lev * (n.rise + (1 - n.rise) * Math.pow(x, 1.5));
             else {
               v = d0 * eAt(Math.max(0, Math.min(bars, bf))) / base;
-              if (n.swell) v *= 0.85 + 0.2 * Math.sin(Math.PI * Math.pow(x, 0.9));
+              if (n.swell) {
+                // The inner parts can come forward as the soloist
+                // sustains or breathes. Give each desk its own bow.
+                const crest=track==='vla_pad'?.74:track.startsWith('vln')?1.28:1;
+                v*=.87+.16*Math.sin(Math.PI*Math.pow(x,crest));
+                const lead=melNotes.findLast(m=>m.b0<=bf && m.b1>bf);
+                if(lead)v*=.88+.12*Math.min(1,(bf-lead.b0)*beats);
+              }
               if (n.fade) v *= 1 - 0.8 * x;
               if (n.tail !== undefined && bf > n.tail) v *= Math.max(0.05, 1 - 0.95 * (bf - n.tail) / (n.b1 - n.tail));
               if (n.arc) {
@@ -1903,6 +2104,16 @@ export class Composer {
           });
         } else n.dyn = Math.min(1,d0*pressure(n.b0));
         delete n.arc;
+        if((gate || cut) && Array.isArray(n.dyn)){
+          // Ease each desk out before the conductor's cutoff. The
+          // timing remains part of the score, including for the stage.
+          const stop=timeOf(gate?gateAt:bars);
+          const lift=n.harmony?.48:n.bassVoice?.29:n.rise!=null?.14:.23;
+          for(const point of n.dyn){
+            const remain=stop-n.t-point[0];
+            if(remain<lift)point[1]*=.12+.88*Math.sin(Math.max(0,remain/lift)*Math.PI/2);
+          }
+        }
         if(endHold && n.b1>bars-.32 && !n.stab){
           // Let the last chord release from the top down. Keep the low
           // strings and room sounding after the last soloist has stopped.
@@ -1923,6 +2134,8 @@ export class Composer {
     }
     out.sort((a, b) => (a.t ?? a.t0) - (b.t ?? b.t0));
     const tEnd = timeOf(bars);
+    P.lastEnd=tEnd;
+    P.lastBeat=T[nB]-T[nB-1];
     this.lastE = e;
     S.bar = sb + bars;
     S.phraseIdx = phI + 1;
@@ -1941,7 +2154,7 @@ export class Composer {
     });
     const info = {
       piece: P.no, section: S.role, key: spelling(P.tonic,P.tonic,S.mode), mode: S.mode, meter: P.meter.name, bpm: S.bpm, energy: e, t0, t1: tEnd,
-      palette: P.palette, cadence, sectionBar: sb, sectionBars: S.bars, plan: S.plan, phrase: phI, phraseBars: bars, kind, theme: themeHalf || null,
+      palette: P.palette, identity:P.idea.id, firstWave:S.firstWave, cadence, sectionBar: sb, sectionBars: S.bars, plan: S.plan, phrase: phI, phraseBars: bars, kind, theme: themeHalf || null,
       form: P.form.map((s) => s.role), lengths:P.form.map(s=>s.bars), secIdx: P.secIdx, arc: P.arcName, arcKey:P.arc, ground:!!S.slot.ground,
       chords: chordSpan.map(([a, , c]) => ({ t: timeOf(a), name: c.name, num: c.num, alt: c.alt || null })),
       layers: activeLayers.map(l=>{
@@ -1955,7 +2168,7 @@ export class Composer {
     };
     // A single bow carries the intimate phrases. Keep the section
     // sound for octave doublings and the large orchestral returns.
-    if (P.chamber || ['still','emerge','coda'].includes(S.role) || S.role==='pulse' && e<.38) {
+    if (P.chamber || lightReturn || ['still','emerge','coda'].includes(S.role) || S.role==='pulse' && e<.38) {
       const solo={vln_theme:'vln_solo',vc_theme:'vc_solo'};
       for (const n of out) if (n.track in solo) n.track=solo[n.track];
       for (const l of info.layers) if (l.track in solo){
@@ -1965,7 +2178,7 @@ export class Composer {
       // These labels refer to a melody. Other string players can
       // still supply harmony and rhythm in the same phrase.
       for (const d of decisions) {
-        if (!['Melody: who joins','Opening melody','Dialogue'].includes(d.label)
+        if (!['Melody: who joins','Opening melody','Dialogue','Solo return','First return'].includes(d.label)
           && !(P.chamber && ['Theme voice','Answering voice'].includes(d.label))) continue;
         for (const op of d.options)
           op.name=op.name.replace(/\bcellos\b/g,'solo cello').replace(/\bviolins\b/g,'solo violin');

@@ -69,7 +69,7 @@ export function shapeLine(input, spans, opts) {
   // that a leap can be answered by step and a repeated note can have purpose.
   let paths = [{ cost: 0, pitches: [], last: previous, iv: 0 }];
   for (let k = 0; k < line.length; k++) {
-    const [a, b, target, , pickup] = line[k];
+    const [a, b, target, , pickup, mark] = line[k];
     const ch = chordAt(a);
     const long = (b - a) * beats >= .92;
     const down = Math.abs(a - Math.round(a)) < 1e-5;
@@ -79,7 +79,11 @@ export function shapeLine(input, spans, opts) {
     const endRoot = last && (closing || cadence && ch.root === root);
     const isLean = theme && !last && (b - a)*E <= 2.01 && line[k+1][2] < target && target-line[k+1][2] <= 2;
     const mayPass = (!long && !down || pickup || isLean) && !ch.strict && !last;
-    for (let p = Math.max(55, altitude - 13); p <= Math.min(86, altitude + 13); p++) {
+    // Marked attacks specify an interval or an intentional repeated
+    // pitch. Solve the surrounding line towards and away from that note.
+    const fixed=mark && !ch.strict && scale(ch).includes(pc(target)) && (!endRoot || pc(target)===root);
+    if(fixed)set.push({p:target,cost:0,member:ch.pcs.includes(pc(target))});
+    for (let p = Math.max(55, altitude - 13); !fixed && p <= Math.min(86, altitude + 13); p++) {
       const member = ch.pcs.includes(pc(p)), foreign = !member && !scale(ch).includes(pc(p));
       if ((!member && !mayPass) || foreign || (endRoot && pc(p) !== root)) continue;
       if (!member && distance(p, ch.bass) === 1 && !isLean) continue;
@@ -136,19 +140,25 @@ export function shapeLine(input, spans, opts) {
 
 // A choir distributes one chord across its desks. It needs one third, a
 // foundation, and occasionally the colour note, with space below the tune.
-export function spreadChord(ch, desks, melody, lowNote, energy, previousTop) {
+export function spreadChord(ch, desks, melody, lowNote, energy, previousTop, sounding=[]) {
   if (!desks.length) return [];
   const upper = melody.length ? Math.max(...melody) : Infinity;
   const center = melody.length ? melody.reduce((a,b)=>a+b,0)/melody.length : Infinity;
   const under = center >= 62 && center < 96;
-  const hasRoot = lowNote != null && pc(lowNote) === ch.root;
   const all = desks.map(d=>({...d, parts:[]}));
   const seats = all.flatMap((d,index) => Array.from({length:d.count},(_,v)=>({
     index,v,lo:d.lo,hi:d.hi,prev:d.prev?.[v],target: d.lo+(d.hi-d.lo)*(v+1)/(d.count+1),
   }))).sort((a,b)=>a.target-b.target);
   const base = lowNote == null ? 0 : lowNote;
   const pcs = ch.pcs;
-  let paths = [{cost:0,notes:[],mask:hasRoot?1:0}];
+  // Count pitches the other players are already sustaining. Inversions
+  // can put the third in the bass, and the tune can supply the colour.
+  let mask=0;
+  for(const p of sounding.concat(lowNote==null?[]:[lowNote])){
+    const k=pcs.indexOf(pc(p));
+    if(k>=0)mask|=1<<k;
+  }
+  let paths = [{cost:0,notes:[],mask}];
   for (let i=0;i<seats.length;i++) {
     const {lo,hi,prev,target}=seats[i];
     const candidates=range(lo,hi).filter(p=>pcs.includes(pc(p)));
@@ -164,7 +174,10 @@ export function spreadChord(ch, desks, melody, lowNote, energy, previousTop) {
       // (a minor ninth above the bass) and doubling it next to the tune.
       if (lowNote!=null && pc(gap)===1) local+=gap<=13?12:4;
       if (bit===8 && melody.some(m=>distance(m,p)===1)) local+=5;
-      if (melody.includes(p)) local+=2.5;
+      if (sounding.includes(p)) local+=9;
+      if (sounding.some(n=>Math.abs(n-p)===1))local+=9;
+      if (sounding.some(n=>n<52 && Math.abs(p-n)<5))local+=6;
+      if (melody.includes(p)) local+=3.5;
       if (melody.some(m=>Math.abs(m-p)===1)) local+=12;
       if (melody.some(m=>Math.abs(m-p)===13)) local+=3.5;
       if (melody.some(m=>distance(m,p)===1)) local+=2.4;
@@ -230,7 +243,7 @@ export function answerPhrase(lead,spans,rangeOfPart,opts) {
   }
   for (let k=0;k<lead.length;k++) {
     const n=lead[k],end=Math.min(until-(brief?.55:.28)/beats,lead[k+1]?.b0??n.b1);
-    let at=n.b0+Math.max(1,beat*.67)/E;
+    let at=n.b0+Math.max(1,beat*2/3)/E;
     if (n.b0<.15 && until>2)at=Math.max(at,.5);
     // An answer can run up to the next beat, even across a breath.
     if (end-at<minLen || (brief && k===0))continue;
