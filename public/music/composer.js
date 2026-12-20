@@ -1,6 +1,7 @@
 // Threshold. Plan the form and recurring material once, then write, voice
 // and time each new phrase in the context of the one that precedes it.
-import { answerPhrase, bassPath, figurePitch, shapeLine, spreadChord } from './part-writing.js';
+import { answerPhrase, approachCadence, bassPath, figurePitch, motifEcho, shapeLine, spreadChord } from './part-writing.js';
+import { phraseShape } from './phrasing.js';
 
 export const PCN = ['C', 'C#', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B'];
 const SHARP_KEYS = new Set([2,4,7,9,11,6,1]);
@@ -1461,9 +1462,10 @@ export class Composer {
       }
       const lastInPiece=endHold;
       const alt=arrival?75:70;
+      const scale=ch=>MODES[ch.scale||S.mode].map(n=>pcOf(n+P.tonic));
       const solved=shapeLine(line,chordSpan,{E,beats,root:P.tonic,theme:!!themeHalf,
         previous:recent?P.lastMelEnd:null,altitude:alt,cadence:resolving,closing:lastInPiece,
-        scale:ch=>MODES[ch.scale||S.mode].map(n=>pcOf(n+P.tonic))});
+        scale});
       line.length=0;
       // A very short repeated pitch in a cantabile line is a tie, not
       // another sample attack. Preserve longer reiterations and accents.
@@ -1474,6 +1476,8 @@ export class Composer {
           prev[1]=x[1];
         }else line.push(x);
       }
+      if (lead.share!=='fragment' && (resolving || themeHalf?.startsWith('cons') || endHold))
+        approachCadence(line,chordSpan,E,scale);
       // Phrase the melody with audible releases and short, idiomatic breaths.
       const last=line.at(-1);
       const release=lastInPiece ? .18 : arrival || S.role==='build' ? .08 : questionBreath(kind);
@@ -1484,8 +1488,20 @@ export class Composer {
         if(prev[0]<=bars-.85){prev[1]=bars-.6;last[0]=bars-.6;}
       }
       P.lastMelEnd=last[2]; P.melEndT=timeOf(last[1]);
-      const top=line.reduce((best,x)=>x[2]>best[2]?x:best);
-      top[5]=1.06;
+      const melody=line.map(([a,b,pitch],i)=>({
+        at:a*beats, length:(b-a)*beats, pitch,
+        lean:!chordAt(a).pcs.includes(pcOf(pitch)) && Math.abs(pitch-line[i+1]?.[2])<=2,
+      }));
+      const {focus,arc}=phraseShape(melody);
+      const pressing=S.role==='build' || S.role==='pulse';
+      // All the desks borrow the same time. Hold the expressive note back
+      // slightly and move through its approach, repaying the time by the
+      // next bar. Structural downbeats and pick-ups stay put.
+      const timing=line.map(([a],j)=>{
+        if (a<=0 || !j || Math.abs(a-Math.round(a))<.001) return 0;
+        const weight=j===focus || melody[j].lean ? 1 : j<focus && melody[j].length<1 ? -.55 : 0;
+        return weight*(pressing?.009:arrival?.017:.029);
+      });
       melLayers.forEach((l,li)=>{
         const [s0,s1]=span(l);
         const share=l.share||'all';
@@ -1498,12 +1514,14 @@ export class Composer {
           const phrase=answerPhrase(foreground,chordSpan,RANGE[tr],{
             E,beats,from:s0,until:s1,brief:S.role==='build',previous:l.lastPitch
           });
+          if(!phrase.length)return;
+          const reply=phraseShape(phrase.map(({a,b,p})=>({at:a*beats,length:(b-a)*beats,pitch:p})));
           for(let k=0;k<phrase.length;k++){
             const {a,b,p}=phrase[k];
             const end=b-(wind?.06:.02)/beats;
             const closing=k===phrase.length-1;
-            const level=lev('mel',a)*(wind?.76:.71)*(closing?.91:1);
-            note(tr,a,end,p,level,{response:true,breath:closing,release:closing?.35:.14});
+            const level=lev('mel',a)*(wind?.81:.76)*(closing?.95:1);
+            note(tr,a,end,p,level,{response:true,breath:closing,arc:reply.arc,release:closing?.35:.14});
             l.lastPitch=p;
           }
           return;
@@ -1511,7 +1529,7 @@ export class Composer {
         const duty=li===0?1:li===1?.84:.7;
         let previous=null;
         for(let j=0;j<line.length;j++){
-          const [a,b,p,k,isPk,acc]=line[j];
+          const [a,b,p,k,isPk]=line[j];
           if (a<s0-(isPk?.5:0) || a>=s1) continue;
           if (share==='ending' && a<bars/2)continue;
           
@@ -1525,10 +1543,13 @@ export class Composer {
           const space=ending?0:(wind?.067:.024);
           const rest = !ending && !isPk && k!==line[j+1][3] && (wind || !arrival && kind==='ante');
           const end=Math.max(a+.48/E,b-(space+(rest?.18:0))/beats);
-          const contour=1+.035*Math.sin(Math.PI*a/bars);
           const length=end-a;
-          const lv=lev('mel',Math.max(0,a))*(acc||1)*(isPk?.79:length*E<1.1?.91:1)*duty*contour;
-          note(tr,a,end,pitch,lv,{melody:true,primary:li===0,breath:rest||ending,
+          const resolved=melody[j-1]?.lean;
+          const touch=isPk?.81:melody[j].lean?1.07:resolved?.92:length*E<1.1?.91:1;
+          const weight=j===focus?1.065:ending&&!pressing?.96:1;
+          const lv=lev('mel',Math.max(0,a))*weight*touch*duty;
+          note(tr,a,end,pitch,lv,{melody:true,primary:li===0,breath:rest||ending,arc,
+            delay:timing[j],untilDelay:ending||rest||Math.abs(b-line[j+1][0])>.001?0:timing[j+1],
             release:tr==='piano_mel'?(ending?1.5:chordAt(a)===chordAt(b)?.95:.52):ending?.5:rest?.17:.21});
         }
       });
@@ -1595,6 +1616,13 @@ export class Composer {
     // plays its pick-ups or lets the melody finish. Revoice without the
     // sudden octave flips caused by wrapping individual arpeggio notes.
     const motion=L.ost;
+    const handoff=Math.max(1,Math.ceil(melNotes.at(-1)?.b1??0));
+    const quote=phI%2===0 && handoff<bars && !endHold && !gate &&
+      (handoff<bars-1 || gesture==='none') && !ev.some(n=>n.response && n.b1>handoff) &&
+      motion.find(l=>{
+        const [a,b]=span(l);
+        return ['piano','harp','marimba'].includes(l.track) && a<=handoff && b>=handoff+1;
+      });
     for (const l of motion) {
       const [s0,s1]=span(l);
       const n=l.slots;
@@ -1623,6 +1651,25 @@ export class Composer {
         }
         const tones=options.sort((a,b)=>a.cost-b.cost)[0]?.tones || chordTones(ch,bottom,4);
         l.previous=tones[0];
+        if (l===quote && b===handoff) {
+          const scale=MODES[ch.scale||S.mode].map(p=>pcOf(P.tonic+p));
+          const echo=motifEcho(P.motif0,n,tones,ch.strict?[]:scale);
+          if (echo.length) {
+            this.announce('motif','Opening motif',pretty(l.track)+' recalls the first three notes',timeOf(b));
+            const bed=ev.filter(v=>v.harmony && v.b0<b+1 && v.b1>b);
+            const covered=echo.some(x=>bed.some(v=>Math.abs(v.pitch-x.pitch)<=1));
+            const lift=covered && echo.every(x=>x.pitch+12<=Math.min(ceiling,81) &&
+              bed.every(v=>Math.abs(v.pitch-x.pitch-12)>1)) ? 12:0;
+            for (const [i,{at,pitch,length}] of echo.entries()) {
+              const start=b+at/n;
+              const level=lev('ost',start)+(bell?.12:0);
+              note(l.track,start,start+.86*length/n,pitch+lift,level*[1.16,1.23,1.05][i],
+                {figure:true,echo:true,release:bell?.26:.49});
+            }
+            l.phase=(l.phase+n)%l.cell.length;
+            continue;
+          }
+        }
         let groups=l.grouping;
         if(l.process==='grow' && !answer) {
           const length=Math.min(5,2+(sb+b)%4);
@@ -1645,7 +1692,10 @@ export class Composer {
           const p=figurePitch(l,tones,pos,g,j,sb+b,answer,sounding);
           const accentLevel=accent?(g===0?1.04:.95):.8;
           const firstSound=P.secIdx===0 && sb===0 && !sounding;
-          const taper=firstSound?1.23:answer?.96:above.length?.96:1.08;
+          // Let the soloist articulate the attack, then let the figure
+          // surface again in the space under a long note.
+          const overlap=sounding?(bf-sounding.b0)*beats:Infinity;
+          const taper=firstSound?1.23:answer?.96:overlap<.31?.84:overlap<1?.95:1.08;
           const close=airy && g===1 && j===0 && b%2===0;
           const dur=(close?.87:airy||answer?1.38:winds?.71:.91)/n;
           note(l.track,bf,Math.min(bf+dur,b+1,s1),p,lev('ost',bf)*accentLevel*taper,
@@ -1814,15 +1864,23 @@ export class Composer {
       const key=(sharedPatch[n.track]||n.track)+'-'+n.pitch+'-'+Math.round(n.t*100);
       if(seen.has(key))continue;
       seen.add(key);
+      if (n.melody) {
+        n.t+=n.delay;
+        n.dur+=n.untilDelay-n.delay;
+        delete n.delay; delete n.untilDelay;
+      }
       (byTrack[n.track] ||= []).push(n);
     }
     for (const [track, list] of Object.entries(byTrack)) {
       list.sort((a, b) => a.t - b.t);
       const legato = ['vln_theme','vc_theme','horns','trumpets','oboe','bassoons','clarinets','flutes'].includes(track) && list.some(n=>n.melody||n.response);
       for (const n of list) {
-        const d0 = Math.min(1, Math.max(0.03, n.lev));
+        // Retain headroom through the loudest tutti. Sample the long
+        // phrase continuously under the smaller bow or breath on each note.
+        const pressure=bf=>n.arc ? .91+.18*n.arc(bf*beats) : 1;
+        const d0 = Math.min(n.arc?.94:1, Math.max(0.03, n.lev));
         if (!ONESHOT.has(track) && !n.stab) {
-          const k = Math.max(2, Math.floor(n.dur / 0.3));
+          const k = Math.max(2, Math.ceil(n.dur / (n.arc?.17:.3)));
           const base = eAt(Math.max(0, n.b0));
           n.dyn = Array.from({ length: k + 1 }, (_, i) => {
             const x = i / k;
@@ -1834,11 +1892,17 @@ export class Composer {
               if (n.swell) v *= 0.85 + 0.2 * Math.sin(Math.PI * Math.pow(x, 0.9));
               if (n.fade) v *= 1 - 0.8 * x;
               if (n.tail !== undefined && bf > n.tail) v *= Math.max(0.05, 1 - 0.95 * (bf - n.tail) / (n.b1 - n.tail));
-              if (legato && n.dur > 1.2) v *= 0.93 + 0.11 * Math.sin(Math.PI * Math.min(1, x / 0.85)) - 0.04 * Math.max(0, (x - 0.85) / 0.15);
+              if (n.arc) {
+                const amount=Math.min(1,n.dur/1.2);
+                v*=pressure(bf);
+                v*=1+amount*(.105*Math.sin(Math.PI*x)-.045);
+                if (n.breath) v*=1-(S.role==='build'?.065:.16)*x*x;
+              }
             }
             return [n.dur * x, Math.min(1, Math.max(0.03, v))];
           });
-        } else n.dyn = d0;
+        } else n.dyn = Math.min(1,d0*pressure(n.b0));
+        delete n.arc;
         if(endHold && n.b1>bars-.32 && !n.stab){
           // Let the last chord release from the top down. Keep the low
           // strings and room sounding after the last soloist has stopped.

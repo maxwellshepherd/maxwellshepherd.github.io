@@ -133,6 +133,16 @@ export class SynthEngine {
     }
     return part.bins;
   }
+  waveform(track){
+    const part=this.parts.get(track);
+    if(!part?.meter)return null;
+    part.trace??=new Float32Array(part.meter.fftSize);
+    if(part.traceAt!==this.ctx.currentTime){
+      part.meter.getFloatTimeDomainData(part.trace);
+      part.traceAt=this.ctx.currentTime;
+    }
+    return part.trace;
+  }
   build(){
     const c=this.ctx;
     const input=gain(c,1);this.volume=gain(c,1);
@@ -264,6 +274,7 @@ export class SynthEngine {
       target=bass?this.low:pad||keys||pluck?this.keys:this.top;
       const d=e.dur,off=t+d;
       const solo=track==='lead', mallet=kind==='mallet';
+      const stress=e.stress??.5;
       const touch=.78+.25*random()+.16*(e.dyn-.45);
       const vowel=kind==='voice'||kind==='choir';
       offset=bass?0:pluck||mallet?.0005+random()*(repeated?.009:.004):
@@ -326,7 +337,7 @@ export class SynthEngine {
         // Tie nearby notes through a shallow scoop. A repeated pitch
         // gets a fresh start, while a longer note relaxes after the beat.
         const fallIn=connected&&!repeated?(e.glide||0)*(mallet?14:chop?27:kind==='pulse'?49:43):0;
-        const pitchIn=fallIn||(mallet?-12:-(e.accent?57:24)*(.52+random()*.87));
+        const pitchIn=fallIn||(mallet?-12:-(e.accent?45:19)*(.62+random()*.66));
         const join=(mallet?.035:chop?.047:connected?.065:.084)*(.77+random()*.4);
         const settle=(random()-.5)*8;
         bend.setValueAtTime(pitchIn,t);
@@ -334,8 +345,10 @@ export class SynthEngine {
         bend.linearRampToValueAtTime(-.069*pitchIn+settle,t+join*.86);
         bend.linearRampToValueAtTime(settle,t+join*1.26);
         const rate=29+random()*6.2,phase=random()*6.283;
-        const delay=.068+random()*.16;
-        const depth=(mallet?8:vowel?24:13)*(.56+random()*.67);
+        // Keep quick syllables clear. Open the vibrato on a held peak
+        // after the pitch settles, easing it back for the resolution.
+        const delay=solo?.12+d*.12+random()*.05:.068+random()*.16;
+        const depth=(mallet?8:vowel?24:13)*(solo?.53+.54*stress+random()*.18:.56+random()*.67);
         for(let k=join*1.26+.016;k<d+.115;k+=.016){
           const amt=Math.max(0,Math.min(1,(k-delay)*3.3));
           const fall=e.ending?Math.max(0,(k-d+.096)*202):0;
@@ -355,7 +368,7 @@ export class SynthEngine {
         if(vowel){
           const choir=kind==='choir';
           const shape=e.form??1;
-          const f=[2190,4240,6580][shape]*touch;
+          const f=[2190,4240,6580][shape]*touch*(solo||chop?bright:1);
           const tone=filter(c,'lowpass',f,.38);
           const a=filter(c,'peaking',1170,1.32,-6.17);
           const b=filter(c,'peaking',[620,1820,2590][shape],2.5,2.9);
@@ -456,7 +469,7 @@ export class SynthEngine {
       }else if(kind==='backspin')attack=d*.94;
       else attack=Math.min(attack*(.76+.42*random()),d*.43);
       if(solo || chop || pluck)release*=.83+random()*.37;
-      const swell=(vowel||solo)&&d>.29?1.13+.23*random():1;
+      const swell=(vowel||solo)&&d>.29?(solo?1.08+.26*stress+.055*random():1.13+.23*random()):1;
       // Pass the realized parameters to the mechanical stage, including
       // the per-strike variation and the actual end of the swell.
       envelope={attack,hold,decay:decay*.47,release:release*1.6,swell};
@@ -470,7 +483,7 @@ export class SynthEngine {
       }else if(swell>1){
         const x=d*.38;
         s.setValueAtTime(hold+(1-hold)*Math.exp(-(x-attack)/(decay*.47)),t+x);
-        envelope.peak=d*(.61+random()*.19);
+        envelope.peak=d*(solo?(e.ending?.49:.58)+stress*.09+random()*.04:.61+random()*.19);
         s.linearRampToValueAtTime(hold*swell,t+envelope.peak);
         s.linearRampToValueAtTime(hold*(e.ending?.52:.85),off);
       }else s.setValueAtTime(hold+(1-hold)*Math.exp(-(d-attack)/(decay*.47)),off);

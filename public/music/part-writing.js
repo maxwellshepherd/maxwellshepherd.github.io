@@ -5,6 +5,25 @@ const distance = (a, b) => Math.min(pc(a - b), pc(b - a));
 const range = (lo, hi) => Array.from({ length: Math.max(0, hi - lo + 1) }, (_, i) => lo + i);
 const byCost = (a, b) => a.cost - b.cost;
 
+// A singer can take the last eighth of a long note to walk into the
+// cadence. Only bridge a third, or turn back into a repeated pitch. Leave
+// actual leaps, written rests and an existing appoggiatura intact.
+export function approachCadence(line, spans, E, scale) {
+  if (line.length<3) return;
+  const [end,until,target]=line.at(-1), prev=line.at(-2);
+  if ((until-end)*E<2.8 || (end-prev[0])*E<2.9 || Math.abs(prev[1]-end)>.001) return;
+  const t=end-1/E;
+  const chord=spans.find(([a,b])=>a<=t && t<b)?.[2];
+  if (!chord || chord.strict) return;
+  const step=range(target-2,target+2).filter(p=>p!==target && p!==prev[2] &&
+    Math.abs(p-prev[2])<=2 && p>=55 && p<=86 && scale(chord).includes(pc(p)) &&
+    distance(p,chord.bass)!==1);
+  if (!step.length) return;
+  const p=step.find(p=>p>target)??step[0];
+  prev[1]=t;
+  line.splice(-1,0,[t,end,p,prev[3],false]);
+}
+
 export function bassPath(spans, previous, floor = 28) {
   let paths = [{ cost: 0, pitch: previous, line: [] }];
   for (let i = 0; i < spans.length; i++) {
@@ -141,6 +160,10 @@ export function spreadChord(ch, desks, melody, lowNote, energy, previousTop) {
       if (prev != null) local += .48 * Math.abs(p-prev) - (prev===p?.72:0);
       if (p<51 && gap<9) local+=1.4*(9-gap);
       if (p < 55 && (bit===8 || (bit===2 && gap<12))) local+=4;
+      // A major seventh can float over the root. Avoid its inversion
+      // (a minor ninth above the bass) and doubling it next to the tune.
+      if (lowNote!=null && pc(gap)===1) local+=gap<=13?12:4;
+      if (bit===8 && melody.some(m=>distance(m,p)===1)) local+=5;
       if (melody.includes(p)) local+=2.5;
       if (melody.some(m=>Math.abs(m-p)===1)) local+=12;
       if (melody.some(m=>Math.abs(m-p)===13)) local+=3.5;
@@ -155,11 +178,11 @@ export function spreadChord(ch, desks, melody, lowNote, energy, previousTop) {
         if (last!=null) {
           const space=p-last;
           if (space<3)cost+=space===1?15:4;
-          if (path.notes.some(n=>p-n===13))cost+=5;
+          if (path.notes.some(n=>p-n===13))cost+=10;
           if (last<54 && space<5)cost+=(5-space)*2;
           if (space>10)cost+=(space-10)*.8;
         }
-        if(path.mask&bit)cost+=bit===2?2:bit===8?3.5:.35;
+        if(path.mask&bit)cost+=bit===2?2:bit===8?8:.35;
         else cost-=bit===2?6:bit===1?4:bit===4?2.2:2.5;
         next.push({cost,notes:path.notes.concat(p),mask:path.mask|bit});
       }
@@ -220,6 +243,9 @@ export function answerPhrase(lead,spans,rangeOfPart,opts) {
     if(cells.length>=7)break;
   }
   if(!cells.length) return [];
+  // Recall the soloist's opening intervals in the reply. Follow the
+  // shape even if the new harmony calls for a smaller interval.
+  const call=lead.slice(0,4).map(n=>n.pitch);
   let paths=[{cost:0,last:previous,notes:[],iv:0}];
   for(const [j,cell] of cells.entries()){
     const {options,lead:other}=cell;
@@ -231,6 +257,11 @@ export function answerPhrase(lead,spans,rangeOfPart,opts) {
       const d=Math.abs(iv);
       if (path.last!=null) {
         cost+=d*.34+Math.max(0,d-4)*1.4;
+        if (j && j<call.length) {
+          const echo=call[j]-call[j-1];
+          cost+=.52*Math.abs(iv-echo);
+          if (iv===echo && d>0) cost-=1.3;
+        }
         if(!d && j)cost+=path.iv===0?7:2.6;
         if(j && (other-cells[j-1].lead)*iv<0)cost-=1.8;
         if(j && Math.abs(path.iv)>3 && path.iv*iv<0)cost-=.9;
@@ -248,6 +279,30 @@ export function answerPhrase(lead,spans,rangeOfPart,opts) {
     else answer.push({a,b,p});
   }
   return answer;
+}
+
+// Give a resting soloist's opening figure to a player already moving.
+// Keep the accents on that player's grid, contracting a two-bar idea
+// into one bar. Both outside notes belong to the sounding chord.
+export function motifEcho(motif, slots, tones, scale) {
+  const [a,b,c]=motif.durs;
+  if (!c) return [];
+  const unit=slots/(a+b+c);
+  const middle=Math.max(1,Math.min(slots-2,Math.round(a*unit)));
+  const last=Math.max(middle+1,Math.min(slots-1,Math.round((a+b)*unit)));
+  const steps=motif.steps;
+  const intervals=[steps[1]-steps[0],steps[2]-steps[1]].map(d=>d*12/7);
+  const options=range(tones[0],tones.at(-1)).filter(p=>tones.includes(p) ||
+    (last-middle<=slots*.25 && scale.includes(pc(p))));
+  let best=Infinity, pitches;
+  for (const x of tones) for (const y of options) for (const z of tones) {
+    if (!tones.includes(y) && (Math.abs(y-x)>2 || Math.abs(y-z)>2))continue;
+    const cost=[y-x,z-y].reduce((s,d,i)=>s+Math.abs(d-intervals[i])+
+      (Math.sign(d)!==Math.sign(intervals[i])?4:0)+Math.max(0,Math.abs(d)-5)*2,0);
+    const score=cost+.19*Math.abs(x-tones[1]);
+    if (score<best) { best=score; pitches=[x,y,z]; }
+  }
+  return [0,middle,last].map((at,i)=>({at,pitch:pitches[i],length:[middle,last-middle,slots-last][i]}));
 }
 
 // Keep an ostinato recognizable at the scale of a phrase. Short groups

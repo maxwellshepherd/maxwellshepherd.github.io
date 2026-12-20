@@ -122,6 +122,7 @@ export class Stage {
     const width=Math.round(w*scale),height=Math.round(h*scale);
     if(canvas.width!==width||canvas.height!==height)renderer.setSize(width,height,false);
     camera.aspect=w/h;
+    rig.surfaces.uniforms.viewHeight.value=height;
     camera.updateProjectionMatrix();
     // Some devices advance currentTime in blocks longer than a video
     // frame. Interpolate between observations, always locking back to
@@ -139,7 +140,8 @@ export class Stage {
     }
     rig.perform(player,time,still);
     const focus=director.shot.tracks?director.last.distance:0;
-    if(this.lens)this.lens.draw(renderer,rig,camera,focus,width,height,running&&!still,director.shot,this.quality);
+    if(this.lens)this.lens.draw(renderer,rig,camera,focus,width,height,running&&!still,
+      director.shot,this.quality,director.last.aperture);
     else{
       rig.surfaces.uniforms.reflectionStrength.value=0;
       renderer.render(rig.scene,camera);

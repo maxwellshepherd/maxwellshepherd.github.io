@@ -1,3 +1,4 @@
+import {oscilloscope} from './scope.js';
 import {skyline} from './skyline.js';
 import {synthInstruments} from './synth-instruments.js';
 import {surface,luminous,silver,black,dark} from './materials.js';
@@ -58,6 +59,9 @@ function city(rig){
 
 function oscillator(rig){
   const d=rig.desk('Orbital lead',[0,4.03,-4.23],7.95,.23,.32,'lead');
+  const scopeView=rig.detail(d,'Lead oscilloscope',[0,4.09,-3.904],2.64,-.09,.158);
+  // Separate the lead's thin luminous rails from the distant windows.
+  d.aperture=scopeView.aperture=9;
   const mount=group(rig.root,0,.54,-4.23);
   mount.scale.setScalar(.765);
   drum(mount.parent,steel,0,.26,-4.23,2.52,.55,2.44);
@@ -66,7 +70,7 @@ function oscillator(rig){
     const brace=[[1.72*s,.53,0],[2.94*s,1.22,0],[3.59*s,3.39,0],[3.56*s,4.59,0]];
     bend(mount,steel,brace,.187);
     bend(mount,luminous(cyan),brace.map(([x,y])=>[x,y,.177]),.029);
-    rod(mount,pearl,[2.79*s,4.59,0],[3.8*s,4.59,0],.224);
+    rod(mount,pearl,[3.037*s,4.59,0],[3.8*s,4.59,0],.224);
     ball(mount,steel,3.53*s,4.59,0,.358);
     for(const r of [.153,.236,.319])ring(mount,r===.236?luminous(blue):pearl,3.53*s,4.59,.22,r,.018);
     for(let j=0;j<9;j++){
@@ -75,43 +79,90 @@ function oscillator(rig){
     }
     glow(mount,cyan,3.53*s,4.61,.29,1.53,.66);
   }
+  // The three rings share a centre. Each bearing carries its child on
+  // exactly one axis, including the last pair supporting the instrument.
   const heart=group(mount,0,4.59,0);
-  const rings=[];
+  const rings=[],bearing=surface(0xbe9058,.81,.79);
+  function journal(parent,radius,axis,reach,hex){
+    for(const s of [-1,1]){
+      const g=group(parent);
+      g.rotation.z=axis==='x'?-s*pi/2:s===1?0:pi;
+      drum(g,pearl,0,radius+reach*.5,0,.067,reach);
+      for(const end of [radius,radius+reach]){
+        const h=end===radius?1:-1;
+        drum(g,steel,0,end+h*.068,0,.142,.18);
+        drum(g,bearing,0,end+h*.152,0,.117,.04);
+        for(let j=0;j<3;j++)hoop(g,pearl,0,end+h*(.063+.031*j),0,.142,.009);
+        hoop(g,luminous(hex,.84),0,end+h*.177,0,.091,.012);
+      }
+      drum(g,graphite,0,radius+reach*.5,0,.089,reach-.43);
+      for(let j=-1;j<=1;j++)hoop(g,silver,0,radius+reach*.5+j*.031,0,.09,.009);
+    }
+  }
+  let parent=heart;
   for(let j=0;j<3;j++){
     const r=2.98-j*.74,hex=[cyan,pink,blue][j];
-    const carrier=moving(group(heart));
-    ring(carrier,steel,0,0,0,r,.079);
-    ring(carrier,luminous(hex),0,0,0,r+.072,.026);
-    const hoopLight=ring(carrier,luminous(hex,.88),0,0,.074,r,.025);
+    if(j)journal(parent,r,j===1?'y':'x',.74,hex);
+    const carrier=moving(group(parent));
+    carrier.name='Lead gimbal '+j;
+    parent=carrier;
+    ring(carrier,steel,0,0,0,r,.086);
+    ring(carrier,pearl,0,0,-.062,r+.048,.018);
+    ring(carrier,luminous(hex,.82),0,0,0,r+.079,.021);
+    const hoopLight=ring(carrier,luminous(hex,.88),0,0,.084,r,.024);
     const arm=group(carrier);
-    for(let k=0;k<18;k++){
-      const a=k*tau/18;
-      const bar=box(carrier,k%3?pearl:luminous(hex,1.3),r*Math.sin(a),r*Math.cos(a),0,.05,k%3?.197:.33,.187);
-      bar.rotation.z=-a;
-      ball(carrier,steel,r*Math.sin(a),r*Math.cos(a),.113,.036);
-      if(k%3===0)ring(carrier,pearl,r*Math.sin(a),r*Math.cos(a),.111,.075,.012);
+    for(let k=0;k<48;k++){
+      const a=k*tau/48;
+      const holder=group(carrier,r*Math.sin(a),r*Math.cos(a),0);
+      holder.rotation.z=-a;
+      if(k%4){
+        box(holder,k%2?pearl:luminous(hex,.7),0,.105,-.007,.023,k%2?.042:.078,.039);
+      }else{
+        box(holder,steel,0,0,0,.117,.255,.192);
+        for(const sign of [-1,1])box(holder,pearl,sign*.047,0,.098,.015,.24,.023);
+        ball(holder,bearing,0,0,.096,.044,.045,.025);
+        ring(holder,pearl,0,0,.116,.037,.006);
+        box(holder,black,0,0,.122,.043,.009,.005).rotation.z=a*3.3;
+      }
     }
-    ball(arm,luminous(hex,1.6),r,0,.106,.163);
-    const halo=glow(arm,hex,r,0,.142,1.63,.69);
+    // A travelling pickup runs on the polished front lip of each ring.
+    ring(carrier,pearl,0,0,.138,r,.012);
+    const trolley=group(arm,r,0,.183);
+    box(trolley,steel,0,0,0,.223,.333,.079);
+    for(const s of [-1,1]){
+      for(const y of [-.108,.108])ball(trolley,bearing,s*.046,y,-.045,.034);
+      box(trolley,pearl,s*.102,0,.025,.023,.317,.078);
+    }
+    ring(trolley,silver,0,0,.073,.089,.018);
+    ball(trolley,luminous(hex,1.6),0,0,.084,.084,.084,.048);
+    const halo=glow(trolley,hex,0,0,.142,1.32,.69);
     rings.push({carrier,arm,hoopLight,halo});
   }
-  // A bank of sliding vanes in front of the lead's central resonator.
-  // Read the actual lead bus, so formants, pitch bends and saw harmonics
-  // reach the display even when several other instruments are playing.
-  const sphere=moving(group(heart));
-  ball(sphere,graphite,0,0,0,.87,.87,.606);
-  ring(sphere,pearl,0,0,.27,.81,.034);
-  ring(sphere,luminous(blue,.53),0,0,.31,.76,.016);
+  journal(parent,.87,'y',.63,blue);
+  const housing=group(parent);
+  housing.name='Lead suspension';
+  const sphere=group(housing);
+  sphere.name='Lead scope housing';
+  // Spun housing with a turned bezel, recessed glass and a brass gasket.
+  const shell=lathe(sphere,graphite,0,0,0,[[0,-.67],[.34,-.65],[.59,-.529],[.78,-.27],
+    [.868,-.094],[.881,.028],[.871,.168],[.82,.301],[.741,.39],[.693,.398],[.667,.345],[0,.307]]);
+  shell.rotation.x=pi/2;
+  for(const [z,r,w,m] of [[-.32,.764,.025,pearl],[-.15,.865,.023,steel],[.16,.878,.018,pearl],
+    [.311,.817,.023,bearing],[.352,.788,.011,pearl],[.381,.744,.018,pearl],[.397,.683,.016,bearing],
+    [.401,.708,.009,luminous(cyan,.7)]])ring(sphere,m,0,0,z,r,w);
   const vanes=[];
-  for(let j=-12;j<=12;j++){
-    const x=j*.057;
-    const q=group(sphere,x,0,.647-.36*x*x);
-    q.rotation.y=x*.71;
-    const rib=box(q,pearl,0,0,0,.043,.031,.061);
-    const tip=box(q,luminous(cyan),0,0,.037,.031,.024,.016);
-    vanes.push({rib,tip,room:1.16*Math.sqrt(1-x*x/.67)});
+  for(let j=0;j<32;j++){
+    const a=(j+.5)*tau/32;
+    const q=group(sphere);
+    q.rotation.z=-a;
+    box(q,steel,0,.838,.22,.093,.096,.102);
+    const rib=box(q,pearl,0,0,.208,.049,.061,.059);
+    const tip=box(q,luminous(cyan),0,0,.235,.038,.04,.04);
+    ball(q,bearing,0,.749,.386,.018,.018,.012);
+    vanes.push({rib,tip});
   }
-  const field=glow(sphere,cyan,0,0,.691,1.87,.134);
+  rig.scope=oscilloscope(rig,sphere);
+  const field=glow(sphere,cyan,0,0,.511,1.92,.134);
   rig.animate.push((t,e,still,source)=>{
     let drive=0,voice;
     for(const n of d.notes){
@@ -122,23 +173,37 @@ function oscillator(rig){
     const rate=source?.ctx?.sampleRate??48000;
     const sound=voice?.sound,colour=sound==='voice'?pink:sound==='mallet'?0xffb464:sound==='saw'?0x6cffa0:cyan;
     const fundamental=440*2**(((voice?.pitch??69)-69)/12);
-    vanes.forEach(({rib,tip,room},i)=>{
-      const f=159*2**(i/4.12);
+    rig.scope.update(source?.engine,t,rate,fundamental,colour,still);
+    vanes.forEach(({rib,tip},i)=>{
+      const f=124*2**(i/5.16);
       let value=0;
       if(spectrum){
         const lo=Math.round(f*1024/rate),hi=Math.ceil(f*1.19*1024/rate);
         for(let k=lo;k<=hi;k++)value=Math.max(value,spectrum[k]/255);
         value=value*value;
       }else if(voice)value=drive*Math.exp(-3*Math.abs(Math.log2(f/fundamental)));
-      rib.scale.y=.056+room*value;
-      tip.scale.y=rib.scale.y*.87;
+      const stroke=.21*value;
+      rib.scale.y=.091+stroke;
+      rib.position.y=.906+stroke*.5;
+      tip.position.y=.958+stroke;
       tip.finish.hex=colour;
       tip.light=.14+1.15*value;
     });
-    sphere.position.z=.079*drive;
+    // Counter-rotate the inner two bearings to keep the face pointing
+    // toward the seats. A final roll bearing levels the graticule.
+    const time=still?0:e;
+    const a=.44+.46*Math.sin(.58*time)+(still?0:.124*drive);
+    const b=-.92*Math.cos(.473*time)+.15*Math.sin(.41*time);
+    const tilt=a+.143;
+    const c=-Math.atan2(Math.sin(tilt),Math.cos(tilt)*Math.cos(b));
+    rings[0].carrier.rotation.x=a;
+    rings[1].carrier.rotation.y=b;
+    rings[2].carrier.rotation.x=c;
+    housing.rotation.y=-Math.asin(Math.sin(b)*Math.cos(tilt));
+    sphere.rotation.z=Math.asin(Math.sin(b)*Math.sin(c));
     field.finish.hex=colour;
     field.light=.074+drive*.23;
-    rings.forEach(({carrier,arm,halo,hoopLight},i)=>{
+    rings.forEach(({arm,halo,hoopLight},i)=>{
       let phase=0,level=0;
       for(const n of d.notes){
         const u=clamp((t-n.t)/Math.max(n.dur,.38));
@@ -150,8 +215,7 @@ function oscillator(rig){
         phase+=(pitch*.84+(n.glide||0)*.16)*Math.sin(pi*u)**2;
       }
       const spin=still?0:e*(i%2?.21:-.24);
-      carrier.rotation.set(.35+Math.sin(spin+i*2.44)*.85,.24+Math.sin(spin+i*1.67),i*1.9+spin);
-      arm.rotation.z=spin*2+(still?0:(i%2?-1:1)*phase);
+      arm.rotation.z=i*2.13+spin*2+(still?0:(i%2?-1:1)*phase);
       halo.light=.41+level*1.6;
       hoopLight.light=.58+level*2.73;
     });

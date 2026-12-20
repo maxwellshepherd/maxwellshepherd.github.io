@@ -51,6 +51,7 @@ function grainTexture(){
 
 const vertexShader=`
 attribute vec4 finish,fillet;
+uniform float viewHeight;
 attribute vec4 wave;
 attribute float press;
 varying vec3 P, N, C, local;
@@ -110,6 +111,9 @@ void main(){
     bore=depth*depth/(depth*depth+radius*radius);
   }
   gl_Position=projectionMatrix*viewMatrix*p;
+  // Negative finish codes mark piano wires. Pass the inverse projected
+  // diameter in display pixels to the surface shader.
+  if(finish.z<0.)F.z=-max(.0001,gl_Position.w)/(size.x*projectionMatrix[1][1]*viewHeight);
 }`;
 
 const fragmentShader=`
@@ -457,11 +461,23 @@ void main(){
     rgb+=vec3(1.,.46,.13)*hot*sq(.5-.5*lamp)*(.34*metal+.62*diffuse+.014);
     vec3 spot=vec3(.83,.91,1.)*lightBRDF(n,v,normalize(vec3(-.32,.65,-.68)),diffuse,f0,a,.145);
     rgb+=spot*(.21+.77*wing+.47*pool);
-    for(int i=0;i<4;i++){
-      vec3 delta=P-pools[i].xyz;
-      float light=pools[i].w/(1.+.88*dot(delta,delta));
-      rgb+=light*(.019+base*.33+.14*fres)*vec3(1.,.71,.35);
-    }
+  }
+  for(int i=0;i<4;i++){
+    if(pools[i].w<=0.)continue;
+    vec3 aim=pools[i].xyz;
+    vec3 delta=P-aim;
+    vec3 up=vec3(.28*aim.x,10.5,-3.8)-aim;
+    float axial=dot(up,delta)/dot(up,up);
+    vec3 radial=delta-axial*up;
+    float width=max(.4,1.35-axial);
+    float cone=1.-smoothstep(.12,2.25,dot(radial,radial)/(width*width));
+    float light=pools[i].w*cone/(1.+.094*dot(delta,delta));
+    vec3 tint=vec3(1.,.71,.35);
+    if(synth>.5)tint=aim.x<0.?vec3(.14,.64,1.):vec3(1.,.14,.41);
+    vec3 l=normalize(up-delta);
+    float glint=pow(sat(dot(l,refl)),16.);
+    vec3 direct=base*sat(dot(n,l))*.29+reflected*(.19+.91*glint);
+    rgb+=tint*light*(.012+direct+.095*fres);
   }
   if((tex>6.5&&tex<7.5 || tex>1.5&&tex<2.5&&P.y<.01&&n.y>.7)&&reflectionStrength>0.){
     vec4 projected=mirrorMatrix*vec4(P,1.);
@@ -480,6 +496,13 @@ void main(){
     vec3 keys=textureLod(keyImage,uv,0.).rgb;
     if(hdr<.5)keys*=keys;
     rgb+=keys*(.073+.33*fres)*keySheen;
+  }
+  // A wound or plain piano wire may be a fraction of a pixel. Blend
+  // the mirror highlight into the average cylindrical reflection as
+  // adjacent wires become unresolved, keeping the full response up close.
+  if(tex<0.){
+    vec3 average=C*C*vec3(.24,.18,.132);
+    rgb=mix(rgb,average,.94*smoothstep(.12,1.18,-tex));
   }
   // Limit the energy of subpixel specular peaks before MSAA resolves
   // them into dark neighbours. Keep the hue of coloured reflections.
@@ -504,7 +527,7 @@ export function surfaces(electronic){
   const key=new T.Vector3(-.48,1,.54).normalize();
   const uniforms={sidelights:{value:null},polish:{value:null},visibility:{value:null},maps:{value:new T.Vector3()},
     legends:{value:electronic?panelPrint():null},keyImage:{value:null},keySheen:{value:0},keyMatrix:{value:new T.Matrix4()},
-    blockers:{value:null},hdr:{value:0},mirror:{value:null},mirrorMatrix:{value:new T.Matrix4()},
+    blockers:{value:null},hdr:{value:0},viewHeight:{value:720},mirror:{value:null},mirrorMatrix:{value:new T.Matrix4()},
     reflecting:{value:0},reflectionStrength:{value:0},room:{value:null},probeReady:{value:0},synth:{value:+electronic},grain:{value:grainTexture()},veneer:{value:timber()},
     key:{value:key},shadow:{value:null},lightMatrix:{value:new T.Matrix4()},
     pools:{value:Array.from({length:4},()=>new T.Vector4(0,0,0,0))},

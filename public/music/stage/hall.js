@@ -318,6 +318,9 @@ function grandAction(p,rig){
 function piano(rig){
   const desk=rig.desk('Grand piano',[0,1.22,3.35],5.37,-.65,.63,'piano piano_low piano_mel');
   const p=group(rig.root,0,0,3.14);p.rotation.y=-.32;
+  const action=rig.detail(desk,'Piano action',p.localToWorld(vec(-.067,1.772,.451)).toArray(),.683,.491,.82);
+  action.inside=true;
+  action.aperture=3.3;
   const lacquer=surface(0x0e0b0e,.12,.966,9);
   shade(p,0,0,-.18,5.4,5.4,.86);
   // Tapered legs, ferrules, forked castors and a three-pedal lyre.
@@ -355,39 +358,100 @@ function piano(rig){
   body.moveTo(-1.68,-1.11);body.lineTo(1.68,-1.11);body.lineTo(1.68,.08);
   body.bezierCurveTo(1.68,1.1,.38,.55,.21,1.76);
   body.bezierCurveTo(.07,2.84,-1.68,2.68,-1.68,1.98);body.closePath();
+  // Leave a real opening in the plate and soundboard for the hammer
+  // assembly. The lid uses the same outer contour without this opening.
+  const rim=body.clone();
+  const well=new T.Path();
+  well.moveTo(-1.56,-.233);
+  well.lineTo(1.56,-.233);well.lineTo(1.56,-.721);
+  well.lineTo(-1.56,-.721);well.closePath();
+  rim.holes.push(well);
   function plate(parent,m,x,y,z,thick,s){
-    const a=carve(parent,m,x,y,z,body,thick,.018);a.rotation.x=-pi/2;
+    const a=carve(parent,m,x,y,z,parent===p?rim:body,thick,.012);a.rotation.x=-pi/2;
     a.scale.set(s,s,1);return a;
   }
   plate(p,lacquer,0,1.08,0,.56,1);
   plate(p,brass,0,1.65,0,.012,.984);
-  plate(p,oak,0,1.677,0,.009,.935);
+  plate(p,oak,0,1.677,0,.009,.967);
   const courses=[];
-  // Hitch pins, tuning block and cross-strung bass and treble bridges.
-  box(p,brass,0,1.71,.778,3.096,.042,.279);
-  box(p,wine,0,1.739,.673,3.052,.019,.052);
-  for(let k=0;k<88;k++){
-    const x=(k-43.5)*.034, len=clamp(2.84-.029*k+.27*Math.sin(k*.09),.54,2.84);
-    const end=x-Math.min(.53,(x+1.49)*.77);
-    const wires=[],count=k<11?1:k<25?2:3,y=k<25?1.795:1.742;
-    for(let j=0;j<count;j++){
-      const dx=(j-(count-1)*.5)*.009;
-      const foot=vec(x+dx,y,.712),hitch=vec(end+dx,y,.68-len);
-      wires.push(wire(p,k<25?copper:silver,foot,hitch,k<11?.0054:k<25?.0035:.0023));
-      drum(p,silver,x+dx,y-.013,.712+j*.029,.0059,.058);
-      drum(p,gold,end+dx,y-.027,.68-len,.005,.074);
-    }
-    const pad=moving(group(p,x,y+.028,.492));
-    if(k<68){
-      box(pad,black,0,0,0,.029,.032,.146);
-      box(pad,ivory,0,-.021,0,.025,.011,.14);
-      drum(pad,silver,0,-.043,.026,.003,.083);
-    }
-    const hammer=moving(group(p,x,y-.07,.624));
-    rod(hammer,oak,[0,0,0],[-.009,0,-.213],.005);
-    ball(hammer,ivory,-.009,.012,-.213,.013,.025,.019);
-    courses.push({wires,pad,hammer,y});
+  desk.courses=courses;
+  const felt=surface(0x85202b,.01,.22,5),wool=surface(0xede0bf,.012,.24,5);
+  box(p,surface(0x171013,.02,.11,5),0,1.524,.47,3.096,.085,.47);
+  box(p,brass,0,1.719,.809,3.096,.054,.275);
+  box(p,felt,0,1.751,.696,3.052,.017,.054);
+  box(p,walnut,0,1.595,.671,3.079,.047,.058);
+  for(const s of [-1,1]){
+    box(p,brass,s*1.53,1.718,.459,.051,.068,.523);
+    box(p,walnut,s*1.532,1.625,.465,.047,.144,.497);
   }
+  // Separate, nearly parallel banks with the wound basses passing
+  // over the plain wire behind the dampers. Measure every contact from
+  // the bridge line so spacing doesn't drift on the short treble strings.
+  for(const bass of [true,false]){
+    const x=bass?-1.106:.523,width=bass?.781:1.966;
+    box(p,gold,x,bass?1.797:1.751,.741,width,bass?.101:.021,.117);
+    box(p,felt,x,bass?1.833:1.767,.711,width,.019,.035);
+    rod(p,brass,[x-width*.5,bass?1.765:1.695,.694],[x+width*.5,bass?1.765:1.695,.694],.014);
+  }
+  const throwAngle=.246,arm=.174,strikeZ=.469;
+  const wound={...copper,grain:-1},plain={...silver,grain:-1};
+  const bridges=[[],[]];
+  for(let k=0;k<88;k++){
+    const bass=k<25;
+    const x=(k-43.5)*.031+(bass?-.137:.137),slope=bass?.198:-.258;
+    const len=bass?2.83-.024*k:2.49-1.93*(k-25)/62;
+    const wires=[],count=k<11?1:bass?2:3,y=bass?1.853:1.778;
+    const gauge=k<11?.0049:bass?.0033:.002;
+    const at=z=>x+(.712-z)*slope;
+    const endZ=.712-len;
+    const angle=-Math.atan(slope);
+    const bridgeZ=endZ+.067;
+    bridges[+bass].push([at(bridgeZ),y-gauge-.012,bridgeZ]);
+    const bridge=group(p,at(bridgeZ),0,bridgeZ);
+    const height=y-gauge-.022-1.69;
+    box(bridge,walnut,0,1.69+height*.5,0,.035,height,.05).rotation.y=angle;
+    for(let j=0;j<count;j++){
+      const dx=(j-(count-1)*.5)*.0087;
+      const foot=vec(x+dx,y,.712),hitch=vec(at(endZ)+dx,y,endZ);
+      const string=wire(p,bass?wound:plain,foot,hitch,gauge);
+      wires.push(string);
+      const pinZ=.772+j*.035,pinX=x+(j-(count-1)*.5)*.013;
+      rod(p,bass?wound:plain,foot.toArray(),[pinX,y,pinZ],gauge);
+      drum(p,silver,pinX,y-.001,pinZ,.007,.048);
+      hoop(p,bass?copper:gold,pinX,y+.003,pinZ,.008,.002);
+      box(p,bronze,pinX,y+.023,pinZ,.008,.002,.003).rotation.y=k*.55;
+      drum(p,gold,hitch.x,(y+1.69)*.5,hitch.z,.0037,y-1.678);
+    }
+    const pad=moving(group(p,at(.327),y+gauge,.327));
+    pad.rotation.y=angle;
+    if(k<68){
+      box(pad,wool,0,.006,0,.024,.012,.105);
+      box(pad,felt,0,.014,0,.025,.004,.111);
+      box(pad,black,0,.028,0,.026,.024,.117);
+      box(pad,walnut,0,.04,0,.021,.002,.098);
+      for(const z of [-.036,.036])ball(pad,brass,0,.042,z,.003,.0014,.003);
+      drum(pad,silver,-.014,-.032,.004,.002,.116);
+    }
+
+    // A rigid hammer pivots under the string. Its crown is level at
+    // impact and wide enough to excite all the wires in this course.
+    const xHit=at(strikeZ);
+    const pivotY=y-gauge-.027-arm*Math.sin(throwAngle);
+    const pivotZ=strikeZ+arm*Math.cos(throwAngle);
+    const hammer=moving(group(p,xHit,pivotY,pivotZ));
+    hammer.name='Piano hammer '+(k+21);
+    box(p,oak,xHit,(pivotY+1.596)*.5,pivotZ,.014,pivotY-1.59,.037);
+    rod(hammer,brass,[-.012,0,0],[.012,0,0],.006);
+    rod(hammer,oak,[0,0,0],[0,0,-arm],.005);
+    const head=group(hammer,0,0,-arm);
+    head.rotation.x=-throwAngle;
+    box(head,walnut,0,-.003,0,.016,.024,.018);
+    box(head,felt,0,.01,0,.022,.011,.026);
+    const crown=box(head,wool,0,.02,0,.024,.014,.026);
+    const target=p.localToWorld(vec(xHit,y,strikeZ)).toArray();
+    courses.push({wires,pad,hammer,crown,y,gauge,target,excitation:(.712-strikeZ)/len});
+  }
+  for(const path of bridges)bend(p,gold,path,.012,52);
   for(let j=0;j<22;j++){
     const x=(j-10.5)*.14;
     drum(p,bronze,x,1.736,.849,.023,.012);
@@ -398,8 +462,8 @@ function piano(rig){
     drum(p,walnut,x,1.694,z,r,.014);
     hoop(p,gold,x,1.706,z,r,.019);
   }
-  for(const [x,len] of [[-1.49,2.73],[-.69,2.45],[.29,1.19],[1.42,.69]]){
-    rod(p,gold,[x,1.754,.74],[Math.max(-1.5,x-.44),1.754,.79-len],.039);
+  for(const [x,len] of [[-1.49,2.02],[-.69,1.77],[.29,.97],[1.42,.31]]){
+    rod(p,gold,[x,1.709,.195],[Math.max(-1.5,x-.44),1.709,.195-len],.024);
   }
   box(p,black,0,1.128,1.334,3.36,.144,.82);
   box(p,brass,0,1.22,1.69,3.3,.038,.045);
@@ -469,22 +533,25 @@ function piano(rig){
   glow(p,0xff9630,0,1.87,.27,2.7,.23);
   rig.animate.push(t=>{
     keys.reset();
-    for(const {wires,pad,hammer,y} of courses){
+    for(const {wires,pad,hammer,y,gauge} of courses){
       for(const s of wires)s.wave.y=0;
-      pad.position.y=y+.028;hammer.rotation.x=0;
+      pad.position.y=y+gauge;hammer.rotation.x=0;
     }
     for(const n of desk.notes){
       const pressure=hold(n,t,.073);
       keys.down(n,t);
       const course=courses[n.pitch-21];
       if(!course)continue;
-      const {wires,pad,hammer,y}=course,a=t-n.t;
-      const strike=a<0?smooth(1+a/.055):hit(n,t,33);
-      hammer.rotation.x=Math.max(hammer.rotation.x,.16*strike);
-      pad.position.y=Math.max(pad.position.y,y+.028+.072*Math.max(pressure,strike));
+      const {wires,pad,hammer,y,gauge,excitation}=course,a=t-n.t;
+      const travel=.086-.043*n.dyn;
+      const lift=smooth(1+a/travel);
+      const strike=a<0?lift*lift:hit(n,t,64);
+      const catchHeight=.41*pressure*smooth(a/.048);
+      hammer.rotation.x=Math.max(hammer.rotation.x,throwAngle*Math.min(1,strike+catchHeight));
+      pad.position.y=Math.max(pad.position.y,y+gauge+.048*Math.max(pressure,lift*(a<0?1:0)));
       for(const [j,s] of wires.entries()){
         const power=.0047*n.dyn*hit(n,t,2.37)*pressure;
-        if(power>s.wave.y)s.wave.set(1,power,(55+.6*n.pitch+.76*j)*a,.17);
+        if(power>s.wave.y)s.wave.set(1,power,(55+.6*n.pitch+.76*j)*a,excitation);
       }
     }
     keys.apply();

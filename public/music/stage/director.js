@@ -37,7 +37,19 @@ const details={
   'Bass drivers':[0,1.67,.62,4.17,-.695,.147],
   'Crystal keys':[0,1.23,4.87,5.2,.435,.51]
 };
-function detailPose(shot,source,t){
+function detailPose(shot,source,t,visits){
+  if(shot.detail&&visits%3===1){
+    if(!shot.courses)return shot.detail;
+    // Low basses sit tight against the lid hinge. Stay with the keyboard
+    // when the action would be hidden, or the phrase spans both banks.
+    const line=source.notes.filter(n=>n.t>=t-.06&&n.t<t+2.9&&shot.tracks.includes(n.track));
+    const pitches=line.map(n=>n.pitch),lo=Math.min(...pitches),hi=Math.max(...pitches);
+    if(lo>=51&&hi<=108&&hi-lo<=18&&line.length>=2){
+      const first=shot.courses[lo-21].target,last=shot.courses[hi-21].target;
+      return {...shot.detail,position:first.map((v,i)=>(v+last[i])*.5),
+        width:clamp(.48+.024*(hi-lo),.55,.79)};
+    }
+  }
   // Use the real bar positions. Raised accidentals share the horizontal
   // spacing of the lower row, and the two keyboards have different ranges.
   if(shot.bars){
@@ -195,7 +207,8 @@ export class Director {
     this.visits.set(next,visits+1);
     const solo=source.notes.some(n=>n.t<t+1.8&&n.t+n.dur>t&&next.tracks?.includes(n.track)
       &&(n.track.endsWith('_solo')||n.track.endsWith('_pizz')||picked(n)));
-    this.close=feature||solo||next.bars||visits%2===1||this.index%4===1?detailPose(next,source,t):null;
+    const close=feature||solo||next.bars||visits%2===1||this.index%4===1||next.detail&&visits%3===1;
+    this.close=close?detailPose(next,source,t,visits):null;
     this.start=elapsed;
     this.bar=bar;
     this.index++;
@@ -218,7 +231,7 @@ export class Director {
     const auto=this.mode==='auto'&&!reduced;
     if(auto&&source)this.cut(source);
     const close=auto&&this.close;
-    const {position,width,angle,elevation}=close||this.shot;
+    const {position,width,angle,elevation,inside,aperture}=close||this.shot;
     const wide=this.shot===hero, electronic=this.rig.electronic;
     const [x,y,z]=position;
     const elapsed=source?Math.max(0,time-source.origin-this.start):0;
@@ -238,8 +251,9 @@ export class Director {
     // Prevent pillars crossing the lens during a long pullback, and give
     // the side sweeps room to show the instrument at the lip of the stage.
     const pan=azimuth+dir*glide*(wide?.18:close?.245:.298);
-    const distance=target/(2*framing*Math.tan(this.camera.fov*Math.PI/360));
-    return {x,y:wide&&electronic?3.03:y,z,
+    const range=target/(2*framing*Math.tan(this.camera.fov*Math.PI/360));
+    const distance=inside?Math.min(.84,range):range;
+    return {x,y:wide&&electronic?3.03:y,z,aperture:aperture??this.shot.aperture,
       distance:distance*(1-(wide?.079:.094)*glide),
       azimuth:wide?clamp(pan,-.35,.35):pan,
       tilt:tilt+glide*(wide?.033:.061)};
@@ -256,7 +270,7 @@ export class Director {
     const p=this.manual||{...this.last};
     p.azimuth=clamp(p.azimuth-dx,-1.36,1.36);
     p.tilt=clamp(p.tilt+dy,.035,1.37);
-    p.distance=clamp(p.distance*scale,1.6,49);
+    p.distance=clamp(p.distance*scale,Math.min(1.6,this.last.distance*.56),49);
     this.manual=p;
   }
 }

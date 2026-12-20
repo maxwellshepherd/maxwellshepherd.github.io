@@ -1,4 +1,5 @@
 import * as T from '../vendor/three.module.min.js';
+import {Shafts} from './shafts.js';
 import {film} from './film.js';
 
 // Extract coloured highlights before grading. Restrict the blur passes to
@@ -82,8 +83,8 @@ void main(){
 const composite=`
 ${film}
 uniform float hdr;
-uniform sampler2D depth,glow,veil;
-uniform float nearClip,farClip,focus,club;
+uniform sampler2D depth,glow,veil,shafts;
+uniform float nearClip,farClip,focus,club,aperture;
 uniform vec2 frustum,outputPixel;
 float distanceToLens(vec2 uv){
   float z=textureLod(depth,uv,0.).x;
@@ -130,7 +131,7 @@ void main(){
   vec2 sub=outputPixel*vec2(.25,-.25);
   float plane=min(min(distanceToLens(at+sub),distanceToLens(at-sub)),
                   min(distanceToLens(at+sub.xx),distanceToLens(at-sub.xx)));
-  float radius=focus>0.?clamp((abs(1.-focus/plane)-.105)*5.8,0.,6.4):
+  float radius=focus>0.?clamp((abs(1.-focus/plane)-.105)*aperture,0.,6.4):
     club*3.1*smoothstep(35.,54.,plane);
   if(radius>.33){
     vec2 d=outputPixel*radius;
@@ -155,8 +156,10 @@ void main(){
   if(hdr>.5){
     c*=mix(ao,1.,smoothstep(.7,2.2,peak));
     c+=(.057*bloom+.049*spread)*(.6+club*.48);
+    c+=texture2D(shafts,at).rgb;
     c=develop(c*(.82+.25*vignette));
   }else{
+    c+=.72*texture2D(shafts,at).rgb;
     c*=mix(sqrt(ao),1.,smoothstep(.45,.98,peak))*(.91+.12*vignette);
     c+=(.42*bloom+.43*spread)*(.33+club*.42)*(1.06-.55*c);
   }
@@ -183,6 +186,7 @@ export class Lens {
     this.camera=new T.Camera();
     this.extract=pass(extract,{hdr:this.hdr});this.blur=pass(blur);
     this.main=new T.WebGLRenderTarget(1,1,{samples,type,depthTexture:new T.DepthTexture(1,1)});
+    this.shafts=new Shafts(this.main.depthTexture,type);
     this.frames=[0,1].map(()=>new T.WebGLRenderTarget(1,1,{depthBuffer:false}));
     this.flip=0;
     this.previous=new T.Matrix4();this.current=new T.Matrix4();
@@ -192,7 +196,7 @@ export class Lens {
     this.image=small();
     this.output=pass('void main(){gl_FragColor=vec4(texture2D(source,at).rgb,1.);}');
     this.temp=small(type);this.glow=small(type);this.veil=small(type);this.wide=small(type);
-    this.finish=pass(composite,{hdr:this.hdr,
+    this.finish=pass(composite,{hdr:this.hdr,shafts:{value:this.shafts.buffer.texture},aperture:{value:5.8},
       depth:{value:this.main.depthTexture},glow:{value:this.glow.texture},veil:{value:this.veil.texture},
       frustum:{value:new T.Vector2()},outputPixel:{value:new T.Vector2()},nearClip:{value:0},farClip:{value:0},focus:{value:0},club:{value:0}
     });
@@ -257,7 +261,7 @@ export class Lens {
     uniforms.reflecting.value=0;
     uniforms.reflectionStrength.value=1;
   }
-  draw(renderer,rig,camera,focus,width,height,playing,cut,quality=1){
+  draw(renderer,rig,camera,focus,width,height,playing,cut,quality=1,aperture=5.8){
     // Sample small and medium stages above display resolution. Preserve
     // a fixed pixel grid so paused shots and fine wires stay still.
     const displayW=width,displayH=height;
@@ -290,7 +294,12 @@ export class Lens {
     a.accumulate.value=reuse&&playing?1:0;
     a.nearClip.value=camera.near;a.farClip.value=camera.far;
     renderer.setRenderTarget(this.main);
-    renderer.render(rig.scene,camera);
+    // The mirror and software path retain the inexpensive beam quads.
+    rig.beams.layers.set(4);
+    try{
+      renderer.render(rig.scene,camera);
+      this.shafts.draw(renderer,rig,camera,displayW,displayH);
+    }finally{rig.beams.layers.set(1);}
     this.previous.copy(this.current);
     this.lastRig=rig;this.lastCut=cut;
     this.flip=1-this.flip;
@@ -314,6 +323,7 @@ export class Lens {
     u.club.value=+rig.electronic;
     u.nearClip.value=camera.near;u.farClip.value=camera.far;
     u.focus.value=focus;
+    u.aperture.value=aperture;
     const frame=2*Math.tan(camera.fov*Math.PI/360);
     u.frustum.value.set(camera.aspect*frame,frame);
     // Filter the integrated image at display resolution. Depth-of-field,

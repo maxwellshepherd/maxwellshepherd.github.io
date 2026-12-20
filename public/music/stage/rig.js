@@ -218,6 +218,52 @@ function batchParts(shape,parts,material,surface){
   return batch;
 }
 
+// The emitted light, illuminated surfaces and cone of suspended dust use
+// the same four positions and intensities. Each pool is tied to a desk.
+function spotlights(rig){
+  const electronic=rig.electronic;
+  const pools=rig.surfaces.uniforms.pools.value;
+  const top=vec(),bottom=vec();
+  const lamps=pools.map(()=>{
+    const lamp=moving(beam(rig.root,0xffe3b3,0,0,0,5.2,1,0,0));
+    lamp.name='Follow spot';
+    return lamp;
+  });
+  return (t,reduced)=>{
+    let cutoff=0;
+    for(const p of pools)p.w=0;
+    for(const desk of rig.shots.values()){
+      if(!desk.notes.length||desk.name==='Laser array')continue;
+      // A slower optical fade than the note attack keeps running
+      // sixteenths from strobing, even on the electronic stage.
+      let level=0;
+      for(const n of desk.notes){
+        const dt=t-n.t,tail=dt-n.dur;
+        const lamp=n.dyn*smooth((dt+.085)/.208)*(1-smooth(tail/.56));
+        const now=energy(n,t)*smooth(dt/.106);
+        const v=Math.max(lamp*.91,now);
+        level=Math.max(level,v*(n.primary?1.15:1));
+      }
+      if(level<=cutoff)continue;
+      const weakest=pools.reduce((a,b)=>a.w<b.w?a:b);
+      cutoff=Math.max(cutoff,weakest.w);
+      weakest.set(...desk.position,level);
+    }
+    for(let i=0;i<pools.length;i++){
+      const p=pools[i],lamp=lamps[i];
+      // At the fourth/fifth voice boundary the pool fades to zero
+      // before it can reappear at another desk.
+      p.w*=smooth((p.w-cutoff)/.19);
+      if(!p.w||reduced){lamp.light=0;continue;}
+      top.set(.28*p.x,10.5,-3.8);
+      bottom.set(p.x,p.y,p.z).sub(top).multiplyScalar(1.36).add(top);
+      between(lamp,bottom,top);
+      lamp.finish.hex=electronic?(p.x<0?0x65cbff:0xff66ac):0xffdea6;
+      lamp.light=(electronic?.4:.213)*Math.min(1,p.w);
+    }
+  };
+}
+
 export class Rig {
   constructor(electronic){
     this.electronic=electronic;
@@ -225,7 +271,7 @@ export class Rig {
     this.scene=new T.Scene();
     this.scene.background=new T.Color(electronic?0x060719:0x100c10);
     this.surfaces=surfaces(electronic);
-    this.animate=[];
+    this.animate=[spotlights(this)];
     this.shots=new Map();
     this.tracks=new Map();
     this.movers=[];
@@ -241,10 +287,19 @@ export class Rig {
     for(const track of shot.tracks)this.tracks.set(track,shot);
     return shot;
   }
+  // Extra lens positions share a desk without becoming a second
+  // destination for its score events or generating duplicate lights.
+  detail(desk,name,position,width,angle,elevation){
+    const view={name,position,width,angle,elevation,notes:[],tracks:desk.tracks};
+    desk.detail=view;
+    this.shots.set(name,view);
+    return view;
+  }
   build(renderer){
     // Capture the instruments at rest, with unused strikers retracted.
     for(const pose of this.animate)pose(0,0,true,null);
     this.root.updateMatrixWorld(true);
+    this.scope?.sync();
     const sets=new Map(),background=new Map(),veils=new Map(this.materials);
     this.root.traverse(o=>{
       o.dynamic=!!(o.moving||o.parent?.dynamic);
@@ -261,6 +316,7 @@ export class Rig {
     for(const group of [sets,background])for(const [shape,parts] of group){
       const material=veils.get(shape);
       const batch=batchParts(shape,parts,material||this.surfaces.material,!material);
+      if(shape==='beam')this.beams=batch;
       if(group===background)batch.renderOrder=1;
       if(this.keyShapes?.has(shape))batch.layers.enable(3);
       const proxy=secondaryGeometry(shape,parts);
@@ -306,24 +362,10 @@ export class Rig {
       }
     }
     const elapsed=source?Math.max(0,time-source.origin):0;
-    if(!this.electronic){
-      const pools=this.surfaces.uniforms.pools.value;
-      // Fade at the fourth/fifth voice boundary. A change in ranking
-      // must not teleport the brightest pool from one section to another.
-      let cutoff=0;
-      for(const p of pools)p.w=0;
-      for(const desk of this.shots.values()){
-        let level=0;
-        for(const n of desk.notes)level=Math.max(level,energy(n,time)*smooth((time-n.t)/.072));
-        if(level<=cutoff)continue;
-        const weakest=pools.reduce((a,b)=>a.w<b.w?a:b);
-        cutoff=Math.max(cutoff,Math.min(level,weakest.w));
-        if(level>weakest.w)weakest.set(...desk.position,level);
-      }
-      for(const p of pools)p.w*=smooth((p.w-cutoff)/.19);
-    }
+    this.lightTime=reduced?0:elapsed;
     for(const fn of this.animate)fn(time,elapsed,reduced,source);
     for(const node of this.movers)node.updateMatrixWorld(true);
+    this.scope?.sync();
     for(const b of this.batches)b.sync?.();
     if(!reduced){
       this.particles.rotation.y=elapsed*.009;
@@ -336,6 +378,7 @@ export class Rig {
     this.particles?.material.dispose();
     this.skyline?.material.dispose();
     this.skyline?.dispose();
+    this.scope?.dispose();
     for(const [,mat] of this.materials)mat.dispose();
     this.surfaces.dispose();
     for(const b of this.batches)b.dispose();
