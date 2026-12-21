@@ -3,13 +3,22 @@ An endless score
 
 Recordings used in this edition
 
+University of Iowa Musical Instrument Samples
+Lawrence Fritts, Electronic Music Studios, University of Iowa
+https://theremin.music.uiowa.edu/MIS.html
+The university makes these recordings available for any project without
+restrictions. Plucked cello, flute, oboe, B-flat clarinet,
+bassoon, French horn, marimba and orchestra bells.
+
 TinySOL, an audio dataset of isolated musical notes, version 6.0
 Carmine-Emanuele Cella, Daniele Ghisi, Vincent Lostanlen, Fabien Lévy,
 Joshua Fineberg and Yan Maresz. IRCAM.
 https://doi.org/10.5281/zenodo.3685367
 Creative Commons Attribution 4.0 International
 https://creativecommons.org/licenses/by/4.0/
-Strings, woodwinds and brass.
+Strings, woodwinds and brass. The bowed solo cello uses 90 recordings
+from the Violoncello ordinario set, edited, looped and balanced for
+Threshold. The player adjusts pitch for each recording.
 
 Versilian Studios Chamber Orchestra 2, Community Edition
 Sam Gossner and contributors
@@ -21,23 +30,25 @@ Versilian Community Sample Library
 Sam Gossner and contributors
 https://versilian-studios.com/vcsl/
 https://github.com/sgossner/VCSL
-CC0. Concert harp, marimba, glockenspiel and timpani.
+CC0. Concert harp, glockenspiel and timpani.
 
 Karoryfer × bigcat cello
 Performed by Kamila Borowiak
 https://github.com/sfzinstruments/karoryfer-bigcat.cello
-CC0. Bowed and plucked cello.
+CC0. Low plucked cello.
 
 Salamander Grand Piano V3
 Alexander Holm
-https://freepats.zenvoid.org/Piano/acoustic-grand-piano.html
+https://archive.org/details/SalamanderGrandPianoV3
+https://github.com/sfzinstruments/SalamanderGrandPiano
 Creative Commons Attribution 3.0
 https://creativecommons.org/licenses/by/3.0/
-Five recorded velocity layers from a Yamaha C5.
+Sixteen recorded velocity layers from a Yamaha C5, excerpted from
+the 48 kHz stereo recordings.
 
 CC0 terms
 https://creativecommons.org/publicdomain/zero/1.0/
 
 Recordings have been selected, excerpted, aligned, tuned and balanced for
 Threshold. Some have been equalized, layered in stereo or looped with
-crossfades. Audio has been encoded as MP3 for loading on demand.
+crossfades. The browser loads individual FLAC and MP3 files on demand.

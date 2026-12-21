@@ -1,9 +1,11 @@
-import { SampleLibrary, velocityPosition } from './library.js';
+import { SampleLibrary, velocityPosition, strikeLayer, sustainLayers } from './library.js';
 // Threshold engine: expressive sampler + hybrid synth layers + generated halls + mastering, all Web Audio.
 // Port of the offline Python renderer used to make "Threshold".
 
 const db = (x) => Math.pow(10, x / 20);
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
+// Level difference in dB between successive one-shot recordings.
+const layerStep = {timp_hit:8, harp:4, marimba:5.5, glock:5.5};
 
 // ---------------------------------------------------------------------------
 // mix layout: one entry per performer track (gain dB, pan, sends, sampler behaviour)
@@ -47,8 +49,8 @@ export const TRACKS = {
   oboe:         { inst: 'ob_vib', gain: -3.35, pan: 0.12, send: 0.4, depth: 6750, release: 0.5, dyn: 22, legato: true },
   marimba:      { inst: 'marimba', gain: 6.7, pan: 0.25, send: 0.4, release: 0.6, dyn: 14 },
   glock:        { inst: 'glock', gain: 3.3, pan: -0.25, send: 0.5, depth: 9000, release: 1.2, dyn: 12 },
-  vln_pizz:     { inst: 'vln_pizz', gain: 3.4, pan: -0.4, send: 0.4, release: 0.3, dyn: 16 },
-  vc_pizz:      { inst: 'vc_pizz', gain: 2.5, pan: 0.35, send: 0.29, release: 0.4, dyn: 16 },
+  vln_pizz:     { inst: 'vln_pizz', gain: 2.1, pan: -0.4, send: 0.4, release: 0.3, dyn: 16 },
+  vc_pizz:      { inst: 'vc_pizz', gain: 1, pan: 0.35, send: 0.29, release: 0.4, dyn: 16 },
 };
 // synth / sound-design buses
 const SYN = {
@@ -328,21 +330,12 @@ export class Engine {
     const rel = n.legOut && cfg.legato ? .132 : (n.release ?? cfg.release);
     const leg = cfg.legato && n.legIn;
     if (leg) { so = Math.max(so, .13); fi = Math.max(fi, .083); }
-    // layer weights (two adjacent dynamic layers, equal-power)
-    // A little of the louder bowed or blown sample goes a long way at
-    // piano. Bring that colour in gradually as the pressure increases.
+    // Blend adjacent section dynamics as the phrase grows. Soloists
+    // and struck notes each use one recorded performance.
     const posOf = d=>velocityPosition(I,d);
-    let lo, hi;
-    if (sustain) {
-      let mn = Infinity, mx = -Infinity;
-      for (const [, v] of curve) { mn = Math.min(mn, posOf(v)); mx = Math.max(mx, posOf(v)); }
-      lo = Math.floor(mn); hi = Math.min(Math.ceil(mx), lo + 1);
-      // Sustained desks blend adjacent dynamic layers continuously.
-      // Skip the faint layer near an endpoint, never at mezzo forte.
-      if (mx<.08 || mn>nl-1-.08) lo=hi=Math.round((mn+mx)*.5);
-    } else {
-      lo = hi = Math.round(posOf(d0 + (this.rng() - 0.5) * 0.08));
-    }
+    let lo,hi;
+    if(sustain)[lo,hi]=sustainLayers(I,curve,n.dur);
+    else lo=hi=strikeLayer(I,d0,2*this.rng()-1);
     const dur = n.dur + (n.legOut && cfg.legato ? .037 : 0);
     let regLo = this._pick(cfg.inst, n.pitch, I.layers[lo]);
     if(!regLo) {
@@ -361,7 +354,11 @@ export class Engine {
     if(hi>lo && !I.regions.some(r=>r.layer===I.layers[hi] && Math.abs(r.root-n.pitch)<=4))hi=lo;
     const regs = [];
     for (let li = lo; li <= hi; li++) regs.push(li === lo ? regLo : this._pick(cfg.inst, n.pitch, I.layers[li]));
-    if (hi>lo && !regs[1])hi=lo;
+    if(regs.some(r=>!r)){
+      // Stay audible through a swell even if a recording failed to load.
+      hi=lo;
+      regs.length=1;
+    }
     if (!fi && sustain && d0<.3 && n.dur>=.8)fi=.2;
 
     // Pianissimo string samples often need a full second to reach their
@@ -378,7 +375,10 @@ export class Engine {
     if (sustain && offsets.some(x=>x>0))fi=Math.max(fi,bowed?.075:.04);
     if (sustain && !fi && n.melody && !leg && !n.legOut)fi=.03;
     const weight=(d,li)=>lo===hi?1:Math.sqrt(clamp(1-Math.abs(posOf(d)-li),0,1));
-    const parts=regs.map((r,k)=>[r,weight(d0,lo+k),r?Math.pow(2,(n.pitch-r.root)/12):1,offsets[k]])
+    // The root is the key used to choose a recording. Fine tuning belongs
+    // to playback only. Measure the attack at exactly the rate we will play.
+    const rates=regs.map(r=>2**((n.pitch-r.root)/12+(r.tuneCents??0)/1200));
+    const parts=regs.map((r,k)=>[r,weight(d0,lo+k),rates[k],offsets[k]])
       .filter(([r,w])=>r&&w>0);
     const lead=this._attack(parts,fi||.004,leg?8:sustain?10:12,dur);
     // Some takes have a quiet false start well before the tone speaks.
@@ -391,7 +391,8 @@ export class Engine {
     const solo=n.primary && ['flutes','bassoons'].includes(n.track)?1.7:0;
     // One-shot recordings already have a velocity difference. Interpolate
     // the residual level across that step without layering two transients.
-    const step=sustain || nl===1 ? 0 : cfg.inst==='piano'?9.2/(nl-1):cfg.inst==='timp_hit'?8:cfg.inst==='harp'?4:6;
+    const step=sustain || nl===1 ? 0
+      : cfg.inst==='piano' ? 9.2/(nl-1) : (layerStep[cfg.inst] ?? 6);
     const velocity=clamp((posOf(d0)-lo)*step,-3.5,3.5);
     // Let the plucked ground carry the opening. Its bowed octave
     // takes over as the full bass section enters.
@@ -410,7 +411,7 @@ export class Engine {
       const buf = this.buffers[reg.f];
       const src = c.createBufferSource();
       src.buffer = buf;
-      const rate = Math.pow(2, (n.pitch - reg.root) / 12);
+      const rate = rates[li-lo];
       src.playbackRate.value = rate;
       const off = reg.off || 0;
       if (sustain && reg.loopEnd) {

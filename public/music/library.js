@@ -62,26 +62,48 @@ async function read(url, type) {
   } finally { clearTimeout(timer); }
 }
 
-// The sampler and its look-ahead must agree on the velocity layers.
-// For a one-shot the small random change in articulation can land on
-// either side of the nearest velocity boundary.
+// The sampler and its look-ahead must select the same recordings.
 export const velocityPosition=(inst,d)=>Math.pow(Math.min(1,Math.max(0,d)),inst.kind==='sustain'?1.55:1)*(inst.layers.length-1);
-function layersFor(inst,event) {
-  const top=inst.layers.length-1;
-  if(!top)return 1;
-  const curve=event.dyn;
+
+// The piano's 16 recorded touches already resolve the variation in the
+// score. Fetch just that touch. The coarser banks retain small variations.
+export function strikeLayer(inst,d,variation){
+  const touch=inst.layers.length>8?d:d+variation*.04;
+  return Math.round(velocityPosition(inst,touch));
+}
+
+export function sustainLayers(inst,curve,duration){
   const d=typeof curve==='number'?curve:curve[0][1];
-  if(inst.kind!=='sustain'){
-    const a=Math.round(velocityPosition(inst,d-.04)),b=Math.round(velocityPosition(inst,d+.04));
-    return (1<<a)|(1<<b);
-  }
   let min=d,max=d;
   if(typeof curve!=='number')for(const [,level] of curve){
     min=Math.min(min,level);max=Math.max(max,level);
   }
-  if(velocityPosition(inst,max)<.08)return 1;
-  if(velocityPosition(inst,min)>top-.08)return 1<<top;
-  return (1<<inst.layers.length)-1;
+  // Two overlapping solo takes would play two different vibratos.
+  // Choose one performance for the whole note, including its swell.
+  if(inst.soloThresholds){
+    const pressure=.4*d+.6*max;
+    let layer=0;
+    for(const boundary of inst.soloThresholds)if(pressure>=boundary)layer++;
+    // On long oboe notes use the extended vibrato take.
+    if(inst.accentLimit && duration>inst.accentLimit && layer===inst.layers.length-1)layer--;
+    return [layer,layer];
+  }
+  const top=inst.layers.length-1;
+  const lo=velocityPosition(inst,min),hi=velocityPosition(inst,max);
+  if(hi<.08)return [0,0];
+  if(lo>top-.08)return [top,top];
+  return [Math.floor(lo),Math.ceil(hi)];
+}
+
+function layersFor(inst,event) {
+  if(inst.layers.length===1)return 1;
+  const curve=event.dyn;
+  if(inst.kind!=='sustain'){
+    const d=typeof curve==='number'?curve:curve[0][1];
+    return (1<<strikeLayer(inst,d,-1))|(1<<strikeLayer(inst,d,1));
+  }
+  const [lo,hi]=sustainLayers(inst,curve,event.dur);
+  return (1<<(hi+1))-(1<<lo);
 }
 
 export class SampleLibrary {
@@ -91,6 +113,7 @@ export class SampleLibrary {
     this.tracks = tracks;
     this.buffers = Object.create(null);
     this.pending = new Map();
+    this.encoded = new Map();
     this.recent = new Map();
     this.unavailable = new Map();
     this.byPitch = new Map();
@@ -152,28 +175,38 @@ export class SampleLibrary {
     return this.regions(event).every(r => this.buffers[r.f] || this.unavailable.has(r.f));
   }
 
-  request(r) {
+  request(r,decode=true) {
+    if(!decode && this.encoded.has(r.f))return Promise.resolve(true);
     if (this.buffers[r.f]) {
       const size = this.recent.get(r.f);
       this.recent.delete(r.f);
       this.recent.set(r.f, size);
       return Promise.resolve(true);
     }
-    if (this.pending.has(r.f)) return this.pending.get(r.f);
+    const pending=this.pending.get(r.f);
+    if(pending){
+      // A distant note may become imminent during a slow download.
+      if(decode)pending.decode=true;
+      return pending.promise;
+    }
     if (this.unavailable.get(r.f) > Date.now()) return Promise.resolve(false);
     this.unavailable.delete(r.f);
-    const promise = new Promise(resolve => this.jobs.push({r,resolve}));
-    this.pending.set(r.f, promise);
+    const job={r,decode};
+    job.promise=new Promise(resolve=>{job.resolve=resolve});
+    this.jobs.push(job);
+    this.pending.set(r.f,job);
     this.pump();
-    return promise;
+    return job.promise;
   }
 
   pump() {
     while (this.working < 7 && this.jobs.length) {
-      const {r,resolve} = this.jobs.shift();
+      const first=this.jobs.findIndex(job=>job.decode);
+      const [job]=this.jobs.splice(Math.max(0,first),1);
       this.working++;
-      this.get(r).then(resolve).finally(() => {
-        this.pending.delete(r.f);
+      this.get(job).then(ok=>{
+        this.pending.delete(job.r.f);
+        job.resolve(ok);
         this.working--;
         this.pump();
       });
@@ -192,10 +225,19 @@ export class SampleLibrary {
     return this.lowRate;
   }
 
-  async get(r) {
+  async get(job) {
+    const {r}=job;
     for (let retry = 0; retry < 4; retry++) {
       try {
-        const data = await read(this.base + r.f, 'arrayBuffer');
+        let data=this.encoded.get(r.f) || await read(this.base+r.f,'arrayBuffer');
+        // Keep distant notes compressed until they approach playback.
+        // decodeAudioData detaches its input, so give it a copy if this
+        // take may be needed again after its large PCM buffer is pruned.
+        if(!job.decode || !this.ctx.startRendering){
+          this.encoded.set(r.f,data);
+          if(!job.decode)return true;
+          data=data.slice(0);
+        }
         const buf = await new Promise((resolve,reject) => this.decoder(r).decodeAudioData(data, resolve, reject));
         r.off = buf.duration - r.dur > .012 ? this.meta.encoderDelay : 0;
         if (r.steady)steadyLoop(buf,r);
@@ -205,6 +247,7 @@ export class SampleLibrary {
         this.bytes += bytes;
         return true;
       } catch {
+        this.encoded.delete(r.f);
         if (this.ctx.state === 'closed') break;
         if (retry < 3) await sleep(180 * 3 ** retry);
       }
@@ -213,9 +256,15 @@ export class SampleLibrary {
     return false;
   }
 
-  async prepare(events, progress) {
-    const wanted = new Set(events.flatMap(e => this.regions(e)));
-    return this.load(wanted,progress);
+  async prepare(events, progress, decodeUntil=Infinity) {
+    const wanted=new Set(),later=new Set();
+    for(const event of events){
+      const set=event.t>=decodeUntil?later:wanted;
+      for(const r of this.regions(event))set.add(r);
+    }
+    const ready=this.load(wanted,progress);
+    for(const r of later)if(!wanted.has(r))this.request(r,false);
+    return ready;
   }
 
   async load(wanted, progress) {
@@ -227,12 +276,16 @@ export class SampleLibrary {
     }));
   }
 
-  // Protect the entire unscheduled window, even if that temporarily takes
-  // us over budget when the tab is going into the background.
-  prune(queue, limit = 112 * 1024 * 1024) {
+  // Keep encoded files for the whole look-ahead and PCM for the next
+  // few bars. Active voices retain their own pointers to playing buffers.
+  prune(queue, limit = 112 * 1024 * 1024, decodeUntil=Infinity) {
+    const keep=new Set(),ahead=new Set();
+    for(const ev of queue)for(const r of this.regions(ev)){
+      ahead.add(r.f);
+      if(ev.t<decodeUntil || !this.encoded.has(r.f))keep.add(r.f);
+    }
+    for(const key of this.encoded.keys())if(!ahead.has(key))this.encoded.delete(key);
     if (this.bytes <= limit) return;
-    const keep = new Set();
-    for (const ev of queue) for (const r of this.regions(ev)) keep.add(r.f);
     for (const [key, size] of this.recent) {
       if (this.bytes <= limit) break;
       if (keep.has(key)) continue;

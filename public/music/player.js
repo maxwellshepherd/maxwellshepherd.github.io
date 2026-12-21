@@ -166,6 +166,7 @@ export class Player {
     const bank=this.mode==='synth'?null:this.engine.library;
     // Plan and prepare instruments well ahead without connecting their nodes.
     const fetchAhead=hidden ? 68 : 52;
+    const decodeUntil=now+(hidden?20:14);
     let fresh=false;
     while (!this.infos.length || this.infos.at(-1).t1<now+fetchAhead) {
       const {events,info,decisions}=this.pre.shift() || this.composer.next();
@@ -178,10 +179,13 @@ export class Player {
     if (fresh){
       this.queue.sort(byTime);
       this.decisions.sort((a,b)=>a.t-b.t);
+      if(!bank)this.engine.library.warm(this.queue);
+    }
+    const refresh=now-this.lastPrune>2 && !this.busy;
+    if(bank && (fresh || refresh)){
       const engine=this.engine;
-      if(!bank)engine.library.warm(this.queue);
-      else bank.prepare(this.queue).then(()=>{
-        if(engine===this.engine && !this.busy)bank.prune(this.queue);
+      bank.prepare(this.queue,undefined,decodeUntil).then(()=>{
+        if(engine===this.engine && !this.busy)bank.prune(this.queue,undefined,decodeUntil);
       });
     }
     if (this.queue.length && dispatchAt(this.queue[0])<now-.02) this.shift(now+.45-dispatchAt(this.queue[0]));
@@ -208,9 +212,8 @@ export class Player {
       this.waiting=!!held;
       this.hooks.waiting(!!held);
     }
-    if (now-this.lastPrune>2 && !this.busy) {
+    if (refresh) {
       this.lastPrune=now;
-      bank?.prune(this.queue);
       this.notes=this.notes.filter(note=>note.t+note.dur>now-26);
       this.effects=this.effects.filter(note=>note.t+note.dur>now-2);
     }
