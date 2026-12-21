@@ -10,7 +10,7 @@ const names={
   ground:'The same four bass notes under a changing tune',
   song:'A singing line with a shortened answer'
 };
-export function writeTheme(P,usable){
+export function writeTheme(P,usable,rand){
   const {arc,motif:m,homeMode:mode,theme}=P;
   const {E}=theme, beat=E/P.meter.beats;
   const draft=theme.notes;
@@ -55,11 +55,28 @@ export function writeTheme(P,usable){
     const arrive=taps[2]+1;
     put(arrive,E-arrive,lean,'lean');
     put(E,E-beat,lean+(m.steps[2]<m.steps[1]?-2:2));
-    put(2*E,beat,base+2);
-    put(2*E+beat,beat*.75,base+1);
+    // The soloist's own aside, different in every dialogue.
+    const aside=Math.floor(rand()*4);
+    if(aside===1 && beat===2){
+      put(2*E,3,base+4);
+      put(2*E+3,1,base+3,'step');
+      put(2*E+4,1.5,base+2);
+    }else if(aside===2 && beat===2){
+      for(const [i,d] of [4,3,2,1].entries())put(2*E+i,i===3?E-4.5:1,base+d,i%2?'step':undefined);
+    }else if(aside===3){
+      put(2*E,E-beat,base+4);
+      put(3*E-beat,beat*.75,base+2);
+    }else{
+      put(2*E,beat,base+2);
+      put(2*E+beat,beat*.75,base+1);
+    }
     knock(3*E);
     put(4*E+beat,E-beat,lean,'lean');
-    put(5*E,E-beat,base+2,'held');
+    if(rand()<.5)put(5*E,E-beat,base+2,'held');
+    else{
+      put(5*E,beat,base+2,'held');
+      put(5*E+beat,E-beat,base+4,'held');
+    }
     // The early statement leaves the neighbour unresolved. The return
     // brings it home, with the roles reversed.
     const home=base>=4?7:0;
@@ -212,7 +229,8 @@ export function pendulumReturn(theme,half,cycle,main){
 export function singingAnswer(theme,again){
   const {E,notes}=theme;
   const answer=notes.filter(n=>n.pos>=4*E);
-  const head=answer.filter(n=>n.pos<6*E);
+  // Broaden the bare tune. Its ornaments belong to the original pace.
+  const head=(theme.plain||notes).filter(n=>n.pos>=4*E && n.pos<6*E);
   const tail=answer.filter(n=>n.pos>=6*E);
   if(head.length<3 || head.at(-1).pos+head.at(-1).dur>6*E)return answer;
   const out=[];
@@ -231,4 +249,147 @@ export function singingAnswer(theme,again){
     put(head.length-1,E+1,E-1);
   }
   return out.concat(tail);
+}
+
+// Turn the outline of a theme into something a voice would sing. The draft
+// moves between chord tones. Try many small changes to it: fill a third,
+// dot a rhythm, or delay a long note with the step above. Keep the version
+// with the best balance of steps, leaps and accented dissonance. Marked
+// attacks are the identity of the theme and never move.
+export function singTheme(theme,{beats,scale,rand}){
+  const {E,chords}=theme, beat=E/beats;
+  const semis=d=>12*Math.floor(d/7)+scale[mod(d)];
+  const rootAt=pos=>chords[Math.min(7,Math.floor(pos/E+1e-6))];
+  const fits=(d,pos)=>tone(rootAt(pos),d);
+  const settle=(d,pos)=>fits(d,pos)?d:[d-1,d+1].filter(x=>fits(x,pos))
+    .sort((a,b)=>Math.abs(semis(a)-semis(d))-Math.abs(semis(b)-semis(d)))[0]??d;
+  theme.plain=theme.notes;
+  let line=theme.notes.map(n=>({...n,deg:n.mark?n.deg:settle(n.deg,n.pos),fixed:!!n.mark}));
+  // Decide first where this theme will lean. Some answers simply arrive.
+  const wanted=2+Math.floor(rand()*2.4), sighs={3:rand()<.6,7:rand()<.45};
+  const draft=line, breadth=Math.max(...draft.map(n=>n.deg))-Math.min(...draft.map(n=>n.deg));
+  const heardAt=(ns,t)=>ns.findLast(n=>n.pos<=t)??ns[0];
+  const joined=(a,b)=>b && a.pos+a.dur>b.pos-.6;
+  const whole=x=>Math.abs(x-Math.round(x))<.01;
+
+  function cost(ns){
+    let c=0,steps=0,moves=0,run=1;
+    const top=Math.max(...ns.map(n=>n.deg));
+    const tops=ns.filter(n=>n.deg===top);
+    c+=1.3*(tops.length-1);
+    if(!tops.some(n=>n.pos>=4*E && n.pos<7*E))c+=1.6;
+    const leans=ns.filter(n=>n.mark==='lean');
+    c+=1.5*Math.abs(leans.length-wanted);
+    // Stay close to the shape that was drafted, and keep it moving.
+    const range=top-Math.min(...ns.map(n=>n.deg));
+    c+=1.4*Math.max(0,Math.min(breadth,7)-range)+1.2*Math.max(0,range-Math.max(breadth,8));
+    c+=1.2*Math.max(0,draft.length-ns.length);
+    let drift=0;
+    for(let t=0;t<7*E;t+=beat)drift+=Math.abs(heardAt(ns,t).deg-heardAt(draft,t).deg);
+    c+=2.6*Math.max(0,drift/(7*beats)-.35);
+    for(const n of ns)if(!n.fixed && n.pos<7*E && n.pos%(4*E)<3*E)c+=.9*Math.max(0,n.dur-.63*E);
+    for(const [i,n] of leans.entries()){
+      const bar=Math.floor(n.pos/E);
+      if(bar===3||bar===7)c+=sighs[bar]?-1.1:2.2;
+      if(n.pos%E)c+=.8;
+      if(n.deg===top)c-=.5;
+      if(i && n.pos-leans[i-1].pos<=E)c+=1.5;
+      if(semis(n.deg)-semis(rootAt(n.pos))===1)c+=.8;
+    }
+    for(let i=0;i<ns.length;i++){
+      const n=ns[i],next=ns[i+1],prev=ns[i-1];
+      if(n.moved)c+=.5;
+      if(!n.fixed && !fits(n.deg,n.pos)){
+        if(n.mark==='lean'){
+          if(!joined(n,next) || next.deg!==n.deg-1 || !fits(next.deg,next.pos))c+=9;
+          if(prev && Math.abs(n.deg-prev.deg)>4)c+=2;
+        }else if(!prev || !next || Math.abs(n.deg-prev.deg)!==1 || Math.abs(next.deg-n.deg)!==1)c+=7;
+        else if(n.dur>=beat && n.pos%beat===0)c+=1.6;
+      }
+      if(!next)continue;
+      run=Math.abs(next.dur-n.dur)<.3?run+1:1;
+      if(run>4)c+=.7;
+      if(next.pos-n.pos-n.dur>1.1)continue;
+      const d=next.deg-n.deg,wide=Math.abs(d),gap=Math.abs(semis(next.deg)-semis(n.deg));
+      moves++;
+      if(wide===1)steps++;
+      if(!wide)c+=n.fixed&&next.fixed?0:next.mark==='lean'?.3:2;
+      if(wide>5)c+=1.6*(wide-5);
+      if(gap===6||gap>9&&gap!==12)c+=1.8;
+      const after=ns[i+2];
+      if(after && wide>=3 && !(Math.sign(after.deg-next.deg)===-Math.sign(d) && Math.abs(after.deg-next.deg)<=2))c+=1;
+      if(after && d && after.deg===n.deg)c+=n.fixed&&after.fixed?0:1.1;
+    }
+    c+=9*Math.abs(steps/Math.max(1,moves)-.56);
+    const lengths=new Set(ns.map(n=>Math.round(n.dur)));
+    c+=lengths.size<2?5:lengths.size<3?2:0;
+    const rhythm=b=>ns.filter(n=>n.pos>=b*E && n.pos<(b+1)*E).map(n=>Math.round(n.pos-b*E)).join();
+    for(let b=0;b<8;b++){
+      if(b%4 && rhythm(b)===rhythm(b-1))c+=.9;
+      c+=1.4*Math.max(0,ns.filter(n=>n.pos>=b*E && n.pos<(b+1)*E).length-(E===6?4:5));
+    }
+    return c;
+  }
+
+  // Each change returns a new line, or nothing when it does not apply.
+  const change={
+    fill(ns,i){
+      const n=ns[i],next=ns[i+1];
+      if(n.fixed || n.mark==='lean' || !joined(n,next) || Math.abs(next.deg-n.deg)!==2)return;
+      const at=next.pos-1;
+      if(!whole(at) || at-n.pos<1)return;
+      return [...ns.slice(0,i),{...n,dur:at-n.pos},
+        {pos:at,dur:1,deg:(n.deg+next.deg)/2,mark:'step',snap:false},...ns.slice(i+1)];
+    },
+    dot(ns,i){
+      const n=ns[i],next=ns[i+1];
+      if(E===6 && beat===3 || n.fixed || !next || next.fixed || n.mark || next.mark || n.pos%beat
+        || Math.abs(n.dur-2)>.1 || Math.abs(next.dur-2)>.1 || next.pos-n.pos!==2)return;
+      return [...ns.slice(0,i),{...n,dur:3},{...next,pos:next.pos+1,dur:1},...ns.slice(i+2)];
+    },
+    lean(ns,i){
+      const n=ns[i];
+      if(n.fixed || n.mark || !whole(n.pos) || n.pos%beat || !fits(n.deg,n.pos))return;
+      const len=beat===3?(n.dur>=5.5?3:n.dur>=2.9?2:0):n.dur>=3.9?2:n.dur>=2.9?1:0;
+      if(!len)return;
+      return [...ns.slice(0,i),{...n,dur:len,deg:n.deg+1,mark:'lean',snap:false},
+        {...n,pos:n.pos+len,dur:n.dur-len},...ns.slice(i+1)];
+    },
+    move(ns,i,by){
+      const n=ns[i];
+      if(!i || n.fixed || n.mark==='lean' || n.pos>=7*E)return;
+      const deg=n.deg+by, inside=fits(deg,n.pos);
+      if(!inside && n.dur>beat+.1)return;
+      return [...ns.slice(0,i),{...n,deg,moved:true,mark:inside?undefined:'step',snap:inside},...ns.slice(i+1)];
+    },
+    tie(ns,i){
+      const n=ns[i],next=ns[i+1];
+      if(n.fixed || !joined(n,next) || next.fixed || n.mark || next.mark
+        || Math.floor(n.pos/E)!==Math.floor(next.pos/E))return;
+      return [...ns.slice(0,i),{...n,dur:next.pos+next.dur-n.pos,moved:true},...ns.slice(i+2)];
+    },
+  };
+  const names=['fill','fill','lean','lean','dot','move','move','tie'];
+  const twin=(ns,n)=>n.pos<2*E||n.pos>=4*E&&n.pos<6*E
+    ?ns.findIndex(x=>x.pos===n.pos+(n.pos<2*E?4*E:-4*E) && Math.abs(x.dur-n.dur)<.01):-1;
+  let best=line,value=cost(line);
+  for(let round=0;round<3;round++){
+    let current=line,score=cost(line);
+    for(let k=0;k<150;k++){
+      const name=names[Math.floor(rand()*names.length)];
+      const i=Math.floor(rand()*current.length), by=[-2,-1,1,2][Math.floor(rand()*4)];
+      const source=current[i];
+      let trial=change[name](current,i,by);
+      if(!trial)continue;
+      // Question and answer share their opening. Ornament both alike.
+      const j=twin(trial,source);
+      const both=j>=0 && change[name](trial,j,by);
+      if(both && cost(both)<cost(trial)+1.2)trial=both;
+      const c=cost(trial);
+      if(c<score || rand()<Math.exp((score-c)*2.2)*(1-k/150)){current=trial;score=c;}
+      if(c<value){best=trial;value=c;}
+    }
+  }
+  theme.notes=best.map(({moved,fixed,...n})=>n);
+  return theme;
 }

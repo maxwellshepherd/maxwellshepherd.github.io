@@ -170,13 +170,15 @@ function connectLine(line,loop,tonic,answer=false) {
 // Keep the call intact. On a return, write a new second two bars with
 // the original rhythm as a skeleton. The destination comes first, then
 // the singer works back towards the first note of the answer.
-function varyAnswer(line,offset,loop,tonic,mode,home,nextRoot) {
+function varyAnswer(line,offset,loop,tonic,mode,home,nextRoot,peak=0) {
   const answer=line.filter(n=>n.start>=offset+32).map(n=>({...n}));
   if (answer.length<4) return line;
   const last=answer.at(-1), root=+loop[3]-1;
-  const rising=mode==='rise';
-  const target=last.degree+(rising?2:mode==='fall'?-2:0);
-  const landing=seq(11,i=>last.degree+i-5).filter(d=>triad(root,d) && tonic+step(d)>=57 && tonic+step(d)<=82);
+  const soaring=mode==='soar', rising=mode==='rise' || soaring;
+  const target=soaring?peak+1:last.degree+(rising?2:mode==='fall'?-2:0);
+  const landing=(soaring?seq(5,i=>peak+1+i):seq(11,i=>last.degree+i-5))
+    .filter(d=>triad(root,d) && tonic+step(d)>=57 && tonic+step(d)<=(soaring?84:82));
+  if(!landing.length)return varyAnswer(line,offset,loop,tonic,'rise',home,nextRoot);
   const cost=d=>Math.abs(d-target)+(triad(nextRoot,d)?0:1.4)+
     (mode==='resolve' && mod(d,7)===home?-3:0)+(d===last.degree && mode!=='resolve'?2:0);
   const goal=landing.sort((a,b)=>cost(a)-cost(b))[0];
@@ -200,6 +202,54 @@ function varyAnswer(line,offset,loop,tonic,mode,home,nextRoot) {
   connectLine(answer,loop,tonic,true);
   return line.filter(n=>n.start<offset+32).concat(answer);
 }
+
+// The drop has its own tune. Shrink the call to a one-bar riff, move it to
+// every chord, then break the pattern in the fourth bar.
+function dropRiff(hook,attacks,loop,tonic,offset,pass,roof) {
+  const beats=attacks.filter(a=>a<14).slice(0,3), count=beats.length;
+  const notes=[];
+  const centre=pass%2?77:73;
+  const put=(start,len,degree,j)=>notes.push({start:offset+start,len,degree,pitch:tonic+step(degree),j,signature:true});
+  for(let b=0;b<4;b++){
+    const root=+loop[b]-1,k=16*b;
+    const tones=seq(27,i=>i-6).filter(d=>triad(root,d) && tonic+step(d)>=60 && d<=roof);
+    // Stay under the top of the chorus. The finale needs that space.
+    let cell,height=centre;
+    do cell=quote(hook,root,tonic,height,count).map(n=>n.degree);
+    while(Math.max(...cell)>roof && (height-=2)>62);
+    if(b===3){
+      if(pass%2){
+        // Climb the chord in even steps towards the next section.
+        const start=Math.max(0,tones.findIndex(d=>d>=cell[0]-2));
+        const climb=seq(5,i=>tones[Math.min(tones.length-1,start+[0,1,0,2,3][i])]);
+        for(const [i,at] of [0,3,6,8,11].entries())put(k+at,i===4?4:2,climb[i],i%3);
+      }else{
+        put(k+beats[0],Math.min(1.8,beats[1]-beats[0]),cell[0],0);
+        put(k+beats[1],Math.min(4,14-beats[1]),cell[1],1);
+      }
+      continue;
+    }
+    for(const [j,at] of beats.entries()){
+      let d=cell[j];
+      // The third time, the last hit reaches for the next note of the chord.
+      if(b===2 && j===count-1)d=tones.find(x=>x>d)??d;
+      put(k+at,Math.min(j===count-1?3.4:2.6,(beats[j+1]??16)-at),d,j);
+    }
+    // Answer the riff in the empty half of every second bar.
+    const rest=beats.at(-1)+4;
+    if(b===1 && rest<=12){
+      const near=tones.slice().sort((x,y)=>Math.abs(x-cell[count-1])-Math.abs(y-cell[count-1]));
+      put(k+rest,1.6,near[0],0);
+      if(near[1]!==undefined && rest+2<16)put(k+rest+2,1.8,near[1],1);
+    }
+  }
+  return notes;
+}
+
+// How far each section sits below the chorus. The drums and bass carry
+// most of the level, so they step back furthest.
+const steppedBack={kick:1,bass:1,clap:.9,snap:.8,hat:.8,open:.8,shaker:.8,chords:.7,pad:.5,pluck:.5,pulse:.7,lead:.42};
+const depths={verse:.36,lift:.2,bridge:.16,break:.12};
 
 // Transpose the rhythm and intervals of the hook's first few syllables
 // as one unit. Choose a starting note that belongs to the new chord.
@@ -333,6 +383,7 @@ export class SynthComposer {
     for(const [line,loop] of [[this.hook,this.chorus],[this.song,this.verse],
       [this.rise,this.lift],[this.middle,this.bridge]]) connectLine(line,loop,this.root);
     this.developCall();
+    this.peak=0;
   }
 
   // Choose the starting degree for the entire figure, including its
@@ -539,6 +590,13 @@ export class SynthComposer {
     const names=choices.map((n,i)=>(i?'Move to ':'Keep ')+this.harmony(n).name);
     return choices[this.draw(this.time+k*this.unit,'harmony','Under the same melody',names,weights)];
   }
+  agrees(root,k,line){
+    const start=(this.bar%8)*16+k;
+    return line.every(n=>{
+      const time=Math.min(start+16,n.start+n.len)-Math.max(start,n.start);
+      return time<=2 || ![1,5,6,8].includes(mod(step(n.degree)-step(root),12));
+    });
+  }
   next(){
     this.decisions=[];
     if(!this.plan || this.index===this.plan.length)this.startPiece();
@@ -628,11 +686,11 @@ export class SynthComposer {
       gentle?'Long notes support the tune':groove.bass && !half?'The bass answers the kick in the second bar':bassNames[bassLine]);
     if(!head && (entry('short')>=0 || entry('bed')>=0))fact(16,'layer','Chords',
       entry('short')>=0?'Short chords mark the rhythm':'The pad moves to the nearest inversion');
-    const turn=lastHook?(last?'resolve':'rise'):gathering?'space':
-      chopped?(first?'space':'fall'):repeat&&s==='verse'?(first?'fall':'rise'):
+    const turn=lastHook?(last?'resolve':'soar'):gathering?'space':
+      s==='drop'?null:chopped?(first?'space':'fall'):repeat&&s==='verse'?(first?'fall':'rise'):
       repeat&&s==='chorus'?(first?'rise':'space'):rise&&last?'rise':null;
-    const answerName={rise:'The answer climbs',fall:'The answer falls',space:'A longer note opens a space',resolve:'The last answer settles towards home'};
-    if(!head && !tail)fact(32,'motif','Melodic reply',answerName[turn]??(rise?'The phrase rises':first?'The opening rhythm gets a different ending':'The melody turns back to the first phrase'));
+    const answerName={rise:'The answer climbs',soar:'The answer climbs to the highest note yet',fall:'The answer falls',space:'A longer note opens a space',resolve:'The last answer settles towards home'};
+    if(!head && !tail)fact(32,'motif','Melodic reply',answerName[turn]??(s==='drop'?'The call shrinks to a riff on every chord':rise?'The phrase rises':first?'The opening rhythm gets a different ending':'The melody turns back to the first phrase'));
     const barTimes=seq(5,k=>time(16*k)),beatTimes=seq(17,k=>time(4*k));
     const rest=s==='break' || s==='bridge';
     const phrase=rise?this.rise:rest?this.middle:loud?this.hook:this.song;
@@ -643,7 +701,11 @@ export class SynthComposer {
         !(openingVerse && !n.signature && n.j===3 && k<24) && !(rise && last && k>=56);
     });
     const nextRoot=+(last?progression(next):loop)[0]-1;
-    if(turn)line=varyAnswer(line,offset,loop,this.root,turn,this.minor?5:0,nextRoot);
+    if(s==='drop')line=dropRiff(this.hook,this.attacks,loop,this.root,offset,this.bar/4,this.peak||Math.max(...this.hook.map(n=>n.degree))).filter(n=>n.start-offset<cut);
+    // Choose the finale's new chords from the written answer. A higher
+    // reply must then agree with them.
+    const written=turn==='soar'?varyAnswer(line,offset,loop,this.root,'rise',this.minor?5:0,nextRoot):null;
+    if(turn)line=varyAnswer(line,offset,loop,this.root,turn,this.minor?5:0,nextRoot,this.peak);
     if(interrupt){
       line=line.filter(n=>n.start<offset+48).map(n=>({...n,len:Math.min(n.len,offset+48-n.start)}));
       const pair=quote(this.hook,+loop[3]-1,this.root,69,2);
@@ -674,7 +736,10 @@ export class SynthComposer {
       const accents=rotatingAccents(this.bar*16+k,this.attacks);
       let root=+loop[b]-1;
       if(tail&&b===3)root=this.minor?5:0;
-      if(lastHook && (b===1||b===2||b===3&&last))root=this.substitute(k,root,chords[b-1].ch,line);
+      if(lastHook && (b===1||b===2||b===3&&last)){
+        const chosen=this.substitute(k,root,chords[b-1].ch,written||line);
+        if(!written || chosen===root || this.agrees(chosen,k,line))root=chosen;
+      }
       const ch=this.harmony(root);
       ch.t=time(k);chords.push(ch);
       const held=line.filter(n=>Math.min(n.start+n.len-offset,k+16)-Math.max(n.start-offset,k)>=3);
@@ -983,6 +1048,14 @@ export class SynthComposer {
     if(tail){
       const home=this.root+(this.minor?-3:0);
       for(const p of [home,home+7,home+12])note('pluck',48,2,p,.48,{bright:.72});
+    }
+    if(!head && !tail)for(const n of line)this.peak=Math.max(this.peak,n.degree);
+    // Hold the verse back so the chorus has somewhere to go. A lift grows
+    // through its last bars, and a later verse returns a little stronger.
+    const depth=(depths[s]||0)*(repeat?.8:1);
+    if(depth)for(const e of events){
+      const share=(steppedBack[e.track]||0)*(rise?1-(this.bar*16+(e.t-start)/u)/(bars*16):1);
+      if(share)e.dyn=clamp(e.dyn*(1-depth*share),.01,1);
     }
     events.sort((a,b)=>a.t-b.t);
     const info={piece:this.piece,t0:start,t1:end,key:this.key,mode:this.minor?'aeolian':'ionian',

@@ -24,6 +24,85 @@ export function approachCadence(line, spans, E, scale) {
   line.splice(-1,0,[t,end,p,prev[3],false]);
 }
 
+// Let a finished line lean. A long note on the beat can arrive through the
+// step above it, and a third can be walked. Spend these sparingly: one
+// accented dissonance to a phrase, on its most exposed long note.
+export function ornamentLine(line,spans,{E,beats,scale,rand,limit=86}) {
+  const beat=E/beats;
+  const chordAt=t=>spans.find(([a,b])=>a<=t+1e-6 && t<b-1e-6)?.[2];
+  const above=(p,ch)=>[p+1,p+2].find(q=>scale(ch).includes(pc(q)));
+  const grid=x=>Math.abs(x*E-Math.round(x*E))<.001;
+  let best=null,value=0;
+  for(const [i,[a,b,p,,pickup,mark]] of line.entries()){
+    const ch=chordAt(a), prev=line[i-1], length=(b-a)*E;
+    if(a<0 || !ch || ch.strict || pickup || mark || !ch.pcs.includes(pc(p)) || !grid(a))continue;
+    if(Math.abs(a*beats-Math.round(a*beats))>.001 || length<beat+.8)continue;
+    const q=above(p,ch);
+    if(!q || q>limit || ch.pcs.includes(pc(q)) || distance(q,ch.bass)===1)continue;
+    if(prev && (Math.abs(q-prev[2])>7 || prev[2]===p))continue;
+    const len=beat===3?(length>=5.5?3:2):length>=3.6?2:1;
+    if(length-len<.7)continue;
+    // The third of a chord delayed by its fourth is the clearest of these.
+    const score=1+(ch.pcs.indexOf(pc(p))===1?.7:0)+(i===line.length-1?.8:0)
+      +(prev && prev[2]===q?.8:prev && prev[2]>q?.35:0)+(Number.isInteger(a)?.5:0)+.8*rand();
+    if(score>value){best={i,len,q};value=score;}
+  }
+  if(best && value>1.75){
+    const x=line[best.i], at=x[0]+best.len/E;
+    line.splice(best.i,1,[x[0],at,best.q,x[3],false],[at,x[1],x[2],x[3],false]);
+  }
+  let left=Math.ceil(spans.at(-1)[1]/2);
+  for(let i=0;i+1<line.length && left;i++){
+    const x=line[i],next=line[i+1],gap=next[2]-x[2],ch=chordAt(next[0]-1/E);
+    if(x[4]||x[5]||next[4]||next[5]||!ch||ch.strict||Math.abs(gap)<3||Math.abs(gap)>4)continue;
+    if(x[0]<0 || Math.abs(next[0]-x[1])>.001 || (x[1]-x[0])*E<1.95 || !grid(next[0]))continue;
+    const step=[1,2].map(d=>x[2]+Math.sign(gap)*d)
+      .find(q=>Math.abs(next[2]-q)<=2 && scale(ch).includes(pc(q)));
+    if(step===undefined || rand()<.3)continue;
+    x[1]=next[0]-1/E;
+    line.splice(i+1,0,[x[1],next[0],step,x[3],false]);
+    i++;left--;
+  }
+}
+
+// Rejoin a line whose halves were solved in different octaves. Move the
+// part that leaves the line inside its compass, upward when it is climbing
+// towards a high point.
+export function joinOctaves(line,rising,lo=55,hi=86) {
+  for(let i=1;i<line.length;i++){
+    const gap=line[i][2]-line[i-1][2];
+    if(Math.abs(gap)<=12)continue;
+    const dir=Math.sign(gap);
+    const moves=[[line.slice(i),-12*dir],[line.slice(0,i),12*dir]]
+      .filter(([part,by])=>part.every(x=>x[2]+by>=lo && x[2]+by<=hi))
+      .sort((a,b)=>rising?b[1]-a[1]:0);
+    if(moves.length)for(const x of moves[0][0])x[2]+=moves[0][1];
+  }
+}
+
+// Reserve one note for the climax. Lift the crest of its last phrase
+// above everything the listener has heard so far.
+export function raiseCrest(line,spans,{E,beats,over,limit,reach=9}) {
+  const chordAt=t=>spans.find(([a,b])=>a<=t+1e-6 && t<b-1e-6)?.[2];
+  let best=null,value=Infinity;
+  for(let i=0;i<line.length-1;i++){
+    const [a,b,p]=line[i],ch=chordAt(a);
+    if(a<0 || line[i][5] || !ch || (b-a)*beats<.9)continue;
+    const next=line[i+1][2],prev=line[i-1]?.[2]??p;
+    for(let q=Math.max(p,over+1);q<=limit;q++){
+      if(!ch.pcs.slice(0,3).includes(pc(q)))continue;
+      const jumps=[q-prev,q-next];
+      if(jumps.some(d=>Math.abs(d)>reach||[6,10,11].includes(Math.abs(d))))continue;
+      const c=(q-p)*.6+jumps.reduce((s,d)=>s+Math.max(0,Math.abs(d)-4)*.8,0)
+        +(a*beats%1?1.5:0)-Math.min(2,(b-a)*beats)*.8+2*Math.abs(a/spans.at(-1)[1]-.5);
+      if(c<value){best=[i,q];value=c;}
+    }
+  }
+  if(!best)return false;
+  line[best[0]][2]=best[1];
+  return true;
+}
+
 export function bassPath(spans, previous, floor = 28) {
   let paths = [{ cost: 0, pitch: previous, line: [] }];
   for (let i = 0; i < spans.length; i++) {
@@ -42,7 +121,7 @@ export function bassPath(spans, previous, floor = 28) {
 // Make room for a change of harmony inside a long melodic note. A consonant
 // common tone can stay tied. A suspension has to resolve by step.
 export function shapeLine(input, spans, opts) {
-  const { E, beats, root, theme, previous, altitude, cadence, closing, scale } = opts;
+  const { E, beats, root, theme, previous, altitude, cadence, closing, scale, ceiling=86 } = opts;
   const chordAt = t => spans.find(([a, b]) => t >= a - 1e-7 && t < b - 1e-7)?.[2] ||
     (t < 0 ? spans[0][2] : spans.at(-1)[2]);
   const line = [];
@@ -82,12 +161,16 @@ export function shapeLine(input, spans, opts) {
     // Marked attacks specify an interval or an intentional repeated
     // pitch. Solve the surrounding line towards and away from that note.
     const fixed=mark && !ch.strict && scale(ch).includes(pc(target)) && (!endRoot || pc(target)===root);
-    if(fixed)set.push({p:target,cost:0,member:ch.pcs.includes(pc(target))});
+    // If the line around it has changed octave, a marked note goes too.
+    if(fixed)for(const [p,cost] of [[target,0],[target-12,7],[target+12,7]])
+      if(!cost || p>=55 && p<=86)set.push({p,cost,member:ch.pcs.includes(pc(p))});
     for (let p = Math.max(55, altitude - 13); !fixed && p <= Math.min(86, altitude + 13); p++) {
       const member = ch.pcs.includes(pc(p)), foreign = !member && !scale(ch).includes(pc(p));
       if ((!member && !mayPass) || foreign || (endRoot && pc(p) !== root)) continue;
       if (!member && distance(p, ch.bass) === 1 && !isLean) continue;
       let cost = (theme ? 1.8 : .95) * Math.abs(target - p) + .055 * Math.abs(p - altitude);
+      // The top of the register belongs to the climax of the piece.
+      cost += 2.4 * Math.max(0, p - ceiling);
       if (!member) cost += isLean && p === target ? 0 : .65;
       if (ch.pcs.indexOf(pc(p)) === 3 && long) cost += .9;
       if (!member && ch.pcs.some(q=>distance(p,q)===1) && !isLean) cost += .65;

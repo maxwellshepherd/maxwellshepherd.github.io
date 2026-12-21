@@ -1,8 +1,8 @@
 // Threshold. Plan the form and recurring material once, then write, voice
 // and time each new phrase in the context of the one that precedes it.
-import { answerPhrase, approachCadence, bassPath, figurePitch, motifEcho, shapeLine, spreadChord } from './part-writing.js';
+import { answerPhrase, approachCadence, bassPath, figurePitch, joinOctaves, motifEcho, ornamentLine, raiseCrest, shapeLine, spreadChord } from './part-writing.js';
 import { phraseShape } from './phrasing.js';
-import { writeTheme, pendulumReturn, singingAnswer } from './orchestral-theme.js';
+import { writeTheme, singTheme, pendulumReturn, singingAnswer } from './orchestral-theme.js';
 
 export const PCN = ['C', 'C#', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B'];
 const SHARP_KEYS = new Set([2,4,7,9,11,6,1]);
@@ -291,6 +291,10 @@ export class Composer {
   constructor(seed) {
     let s = seed >>> 0 || 1;
     this.rng = () => { s = (s + 0x6D2B79F5) >>> 0; let t = s; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+    // Ornaments and key areas draw from their own source, so refining them
+    // never disturbs the form, tempo or casting of a stream.
+    let u = (seed ^ 0x5bd1e995) >>> 0;
+    this.craft = () => { u = (u + 0x6D2B79F5) >>> 0; let t = u; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
     this.t = 0.3;
     this.pieceNo = 0;
     this.piece = null;
@@ -348,7 +352,14 @@ export class Composer {
     P.energy = 0.15;
     this.piece = P;
     this.planForm(P, t);
-    P.idea=writeTheme(P,usableDeg);
+    P.idea=writeTheme(P,usableDeg,this.craft);
+    if(P.idea.id!=='exchange')singTheme(P.theme,{beats:P.meter.beats,scale:MODES[P.homeMode],rand:this.craft});
+    this.planKeys(P);
+    // The theme at the climax sets the ceiling for the whole piece. Only the
+    // crest of the climax may pass it.
+    P.ceiling=Math.max(...P.theme.notes.map(n=>scaleStep(P.anchor-7,n.deg,P.tonic,P.homeMode)))
+      +this.themeRegister(P,P.chamber?72:76);
+    P.highest=0;
     if(P.idea.id!=='ground'){
       // Report the finished theme after fitting the draft to its form.
       this.decisions=this.decisions.filter(d=>!d.label.startsWith('Theme:') &&
@@ -361,6 +372,39 @@ export class Composer {
     }
     this.announce('motif','Musical idea',P.idea.name,t);
     this.cast(P,t);
+  }
+
+  themeRegister(P,target,ceiling=86) {
+    const pitches=P.theme.notes.map(n=>scaleStep(P.anchor-7,n.deg,P.tonic,this.sec?.piece===P.no?this.sec.mode:P.homeMode));
+    const plain=P.theme.plain?.map(n=>scaleStep(P.anchor-7,n.deg,P.tonic,this.sec?.piece===P.no?this.sec.mode:P.homeMode))||pitches;
+    const middle=plain.reduce((a,b)=>a+b,0)/plain.length;
+    const good=[-12,0,12].filter(o=>Math.max(...pitches)+o<=ceiling && Math.min(...pitches)+o>=57);
+    return good.sort((a,b)=>Math.abs(middle+a-target)-Math.abs(middle+b-target))[0]??0;
+  }
+
+  // Leave home between the theme and its return. Each episode settles in one
+  // neighbouring key, and the last phrase before a return prepares the way
+  // back. The mode stays, so the colour of the piece survives the journey.
+  planKeys(P) {
+    const pull=[[5,2.4],[-5,1.6],[-4,1.5],[3,1.5],[-2,1]];
+    let region=0,heard=false,last=0;
+    for(const slot of P.form){
+      slot.region=0;
+      const episode=['pulse','shadow','still','build'].includes(slot.role) && !slot.theme && !slot.ground;
+      if(!episode){ if(slot.theme)heard=true; region=0; continue; }
+      if(!heard)continue;
+      if(!region){
+        const options=pull.filter(([k])=>k!==last);
+        let x=this.craft()*options.reduce((a,o)=>a+o[1],0);
+        region=(options.find(o=>(x-=o[1])<=0)||options[0])[0];
+        last=region;
+      }
+      slot.region=region;
+    }
+  }
+  enterRegion(P,k) {
+    const from=P.region||0;
+    P.tonic=(P.tonic+k-from+12)%12; P.anchor+=k-from; P.region=k;
   }
 
   // ------- the arc: the whole piece is planned before it begins -------------------------
@@ -527,6 +571,7 @@ export class Composer {
       const ob = this.sec.bars;
       for (const ls of Object.values(P.layers)) for (const l of ls) { l.from = Math.min(0, l.from - ob); if (l.until !== Infinity) l.until -= ob; }
     }
+    this.enterRegion(P,0);
     P.secIdx++;
     const slot = P.form[P.secIdx];
     for (const d of slot.decs) { d.t = t; this.decisions.push(d); }
@@ -790,7 +835,7 @@ export class Composer {
       for(const j of [1,2]){
         if(j===2 && !base && degs[3]!==4)continue;
         const start=(base+j)*P.meter.E;
-        const heads=P.theme.notes.filter(n=>n.pos<=start+1 && n.pos+n.dur>start+.1);
+        const heads=(P.theme.plain||P.theme.notes).filter(n=>n.pos<=start+1 && n.pos+n.dur>start+.1);
         for(let d=0;d<7;d++){
           if(!usableDeg(mode,d) || degs.slice(j-1,j+2).includes(d)) continue;
           const rel=(d-degs[j]+7)%7;
@@ -1193,6 +1238,14 @@ export class Composer {
     if (S.bar === 0) for (const d of this.decisions) d.t = Math.max(d.t, t0);
     const nextSlot = isLast ? P.form[P.secIdx + 1] : null;
     const nextRole = isLast ? (nextSlot ? nextSlot.role : 'new piece') : null;
+    // The final phrase of a journey turns for home before the theme returns.
+    const following = P.form[P.secIdx + 1];
+    const region = isLast && phI && !following?.region ? 0 : S.slot.region||0;
+    const wandered = P.lastRegion||0;
+    this.enterRegion(P,region);
+    if(region!==wandered)this.announce('harmony',region?'New key area':'Back home',
+      (region?'the music moves to ':'the music returns to ')+spelling(P.tonic,P.tonic,S.mode)+' '+(MINORISH.has(S.mode)?'minor':'major'),t0);
+    P.lastRegion=region;
     // ---- tempo map: section drift (builds press on, arrivals broaden, codas slow), rubato, and a breath at phrase ends ----
     // A running ostinato keeps strict time like a click track: rubato and phrase-end breaths shrink to a trace while
     // one plays. The breath is a ritardando spread over the last bar (two bars into an arrival), never a lurch on one beat.
@@ -1257,6 +1310,15 @@ export class Composer {
     const onGround=S.slot.ground || P.arc==='ground' && themeHalf==='ante';
     const { cadence, spans: chordSpan } = themeHalf || S.slot.ground ?
       this.themeChords(P,S,themeHalf||'ante',timeOf) : this.phraseChords(P,S,bars,t0,kind,timeOf);
+    // A return needs somewhere to return from. Close an open-ended approach
+    // on the dominant. Keep the written chord for the choices that follow.
+    if(!themeHalf && !onGround && nextRole==='arrival' && cadence==='open' && !S.pedal){
+      const span=chordSpan.at(-1), home=span[2];
+      if(chordSpan.length>1 && home.deg!==4 && chordSpan.at(-2)[2].deg!==4){
+        const dominant=mkChord(P.tonic,S.mode,4,'plain',null,true);
+        span[2]={...dominant,strict:true,mode:S.mode,written:home};
+      }
+    }
     if(S.slot.ground && phI===0) this.announce('harmony','Ground bass',
       (P.secIdx?'the bass line returns':'a four-bar bass line')+' · '+chordSpan.map(x=>spelling(x[2].bass,P.tonic,S.mode)).join(' – '),t0);
     const chordAt = (barF) => { for (const [a, b, ch] of chordSpan) if (barF >= a - 1e-9 && barF < b) return ch; return barF < 0 ? chordSpan[0][2] : chordSpan[chordSpan.length - 1][2]; };
@@ -1302,12 +1364,15 @@ export class Composer {
     // One shared bass line for the whole ensemble, including the organ.
     // The register is planned ahead of the inversion and cadence.
     const path=bassPath(chordSpan,onGround?null:P.prevBass);
+    // Decide where the bass walks from the line in the home key. The choice
+    // then holds wherever the episode has travelled.
+    const homePath=bassPath(chordSpan.map(([a,b,ch])=>[a,b,{bass:pcOf((ch.written||ch).bass-region)}]),onGround?null:P.homeBass);
     const bassAt=bf=>path[Math.max(0,chordSpan.findLastIndex(([a])=>a<=bf+1e-7))];
     const endHold=S.role==='coda' && isLast;
     const arrival=S.role==='arrival';
     const strongBeat = b => b===0 || strong(b) || (S.role==='build' && sb + b >= S.bars-2);
     const toRegister=(n,lo,hi)=>{while(n<lo)n+=12;while(n>hi)n-=12;return n;};
-    if (L.bass.length) P.prevBass=path.at(-1);
+    if (L.bass.length) {P.prevBass=path.at(-1);P.homeBass=homePath.at(-1);}
     const activeBass=L.bass.length>0;
     const bowedBass=L.bass.some(l=>l.kind==='sustain');
     const rhythmicBass=L.bass.find(l=>l.kind==='pulse' || l.kind==='pizz');
@@ -1338,8 +1403,10 @@ export class Composer {
         if (b<=a)continue;
         const bn=path[i], next=path[i+1];
         let end=b,walk=null;
-        if (!onGround && !S.pedal && L.bass.length===1 && !endHold && !ch.strict && next!=null && b-a>=1 && Math.abs(next-bn)>=3 &&
-            Math.abs(next-bn)<=5 && this.rng()<approachP) {
+        const reach=Math.abs(homePath[i+1]-homePath[i]);
+        const walks=!onGround && !S.pedal && L.bass.length===1 && !endHold && !(ch.written||ch).strict && next!=null && b-a>=1 &&
+            reach>=3 && reach<=5 && this.rng()<approachP;
+        if (walks && !ch.strict && Math.abs(next-bn)>=3 && Math.abs(next-bn)<=5) {
           const step=scaleStep(next,next>bn?-1:1,P.tonic,ch.scale);
           if (step>=28 && step!==bn && Math.abs(next-step)<=2 && Math.abs(step-bn)<=3 && !ch.pcs.some(p=>pcDist(p,step)===1)) {
             walk=step;end=b-1/E;
@@ -1554,19 +1621,20 @@ export class Composer {
       let shift=0;
       if (themeHalf) {
         if (S.themeShift===undefined) {
-          const pitches=P.theme.notes.map(n=>scaleStep(P.anchor-7,n.deg,P.tonic,S.mode));
-          const middle=pitches.reduce((a,b)=>a+b,0)/pitches.length;
-          const target=S.role==='arrival' ? (P.chamber || S.firstWave?72:76):69;
-          const good=[-12,0,12].filter(o=>Math.max(...pitches)+o<=86 && Math.min(...pitches)+o>=57);
-          S.themeShift=good.sort((a,b)=>Math.abs(middle+a-target)-Math.abs(middle+b-target))[0]??0;
+          S.themeShift=this.themeRegister(P,S.role==='arrival' ? (P.chamber || S.firstWave?72:76):69);
         }
         shift=S.themeShift;
       } else {
         const mid=line.reduce((sum,x)=>sum+x[2],0)/line.length;
         const aim=lead.oct<0?70:S.role==='coda'?68:S.role==='build'?72+4*(sb/S.bars):72;
-        shift=[0,-12,12,-24].sort((a,b)=>Math.abs(mid+a-aim)-Math.abs(mid+b-aim))[0];
+        const crown=Math.max(...line.map(x=>x[2]));
+        const fit=o=>Math.abs(mid+o-aim)+(S.slot.main?0:1.5*Math.max(0,crown+o+lead.oct-P.ceiling));
+        shift=[0,-12,12,-24].sort((a,b)=>fit(a)-fit(b))[0];
       }
       for(const x of line)x[2]+=shift;
+      // An inverted figure can finish an octave away from the written
+      // cadence. Bring the two halves together before solving the line.
+      joinOctaves(line,false);
       if (lead.share!=='fragment' && !themeHalf && line.at(-1)[1]<bars-.02) {
         // An odd-bar extension calls for a response, never an arbitrary
         // unchanging note across the next chord.
@@ -1578,7 +1646,7 @@ export class Composer {
       const scale=ch=>MODES[ch.scale||S.mode].map(n=>pcOf(n+P.tonic));
       const solved=shapeLine(line,chordSpan,{E,beats,root:P.tonic,theme:!!themeHalf,
         previous:recent?P.lastMelEnd:null,altitude:alt,cadence:resolving,closing:lastInPiece,
-        scale});
+        scale,ceiling:Math.max(P.ceiling-lead.oct+(S.slot.main?2:0),alt)});
       line.length=0;
       // A very short repeated pitch in a cantabile line is a tie, not
       // another sample attack. Preserve longer reiterations and accents.
@@ -1591,6 +1659,27 @@ export class Composer {
       }
       if (!line.at(-1)[5] && !line.at(-2)?.[5] && lead.share!=='fragment' && (resolving || themeHalf?.startsWith('cons') || endHold))
         approachCadence(line,chordSpan,E,scale);
+      if(!themeHalf && lead.share!=='fragment')
+        ornamentLine(line,chordSpan,{E,beats,scale,rand:this.craft,limit:Math.min(86,Math.max(P.ceiling-lead.oct,alt))});
+      // The climax keeps its best note for its last phrase.
+      if(arrival && S.slot.main && (P.chamber?themeHalf==='ante2':isLast)){
+        const voices=melLayers.filter(l=>l.share!=='answer');
+        const oct=Math.max(...voices.map(l=>l.oct));
+        const limit=Math.min(88,...voices.filter(l=>l.oct===oct).map(l=>RANGE[l.track][1]))-oct;
+        const over=P.highest-oct, top=()=>Math.max(...line.map(n=>n[2]));
+        const crest={E,beats,over,limit};
+        // The last statement of the theme can soar an octave above itself.
+        // Elsewhere raise a single note, and move the phrase if that fails.
+        const soar=()=>{
+          if(P.chamber || top()+12>limit || top()+12<=over)return false;
+          for(const n of line)n[2]+=12;
+          return true;
+        };
+        if(!(themeHalf && soar()) && top()<=over && !raiseCrest(line,chordSpan,crest) && !soar())
+          raiseCrest(line,chordSpan,{...crest,reach:12});
+        if(top()>over)this.announce('motif','High point','the melody reaches its highest note of the piece',timeOf(0));
+      }
+      joinOctaves(line,arrival && S.slot.main && isLast,53,88);
       // Phrase the melody with audible releases and short, idiomatic breaths.
       const last=line.at(-1);
       const release=lastInPiece ? .18 : arrival || S.role==='build' ? .08 : questionBreath(kind);
@@ -1652,7 +1741,7 @@ export class Composer {
           if (share==='ending' && a<bars/2)continue;
           
           let pitch=fold(tr,p+oct+sh);
-          if (!mark && previous!=null && Math.abs(pitch-previous)>=9) {
+          if (previous!=null && Math.abs(pitch-previous)>=(mark?13:9)) {
             const adj=pitch+12*Math.sign(previous-pitch);
             if(adj>=RANGE[tr][0] && adj<=RANGE[tr][1])pitch=adj;
           }
@@ -1686,6 +1775,7 @@ export class Composer {
         }
       });
     }
+    P.highest=Math.max(P.highest,...ev.filter(n=>n.melody).map(n=>n.pitch));
     // Spread the harmony across the orchestra. One common tone is tied
     // across a change and a single prepared suspension may resolve late.
     const melNotes=ev.filter(n=>n.primary);
@@ -1716,7 +1806,7 @@ export class Composer {
       }
       const parts=spreadChord(ch,desks,pitches,activeBass?bassAt(a):null,e,P.chordTop,sounding);
       P.chordTop=Math.max(...parts.flat());
-      let canSuspend=!ch.strict && b-a>=1 && this.rng()<(SUS_P[S.role]??.12);
+      let canSuspend=!(ch.written||ch).strict && b-a>=1 && this.rng()<(SUS_P[S.role]??.12) && !ch.strict;
       for (let d=0;d<desks.length;d++){
         const {l,prev}=desks[d], tr=l.track;
         const [from,until]=span(l);
