@@ -32,10 +32,10 @@ export const TRACKS = {
   trumpets:     { inst: 'tpt_sus', gain: -0.5, pan: -0.19, send: 0.55, depth: 8000, release: 0.7, dyn: 26, legato: true },
   trombones:    { inst: 'tbn_sus', gain: -3.5, pan: 0.35, send: 0.55, depth: 6000, release: 0.8, dyn: 26 },
   tuba:         { inst: 'tba_sus', gain: -1.5, pan: 0.09, send: 0.45, depth: 6000, release: 0.8, dyn: 26 },
-  organ:        { inst: 'org_loud_man', gain: -8.5, pan: 0, send: 0.45, release: 1.2, dyn: 20 },
+  organ:        { inst: 'org_loud_man', gain: -11, pan: 0, send: 0.45, release: 1.2, dyn: 20 },
   organ_soft:   { inst: 'org_q_man', gain: -6, pan: 0, send: 0.5, release: 1.2, dyn: 18 },
-  organ_arp:    { inst: 'org_loud_man', gain: -8, pan: 0.05, send: 0.45, depth: 6000, release: 0.25, dyn: 16 },
-  organ_pedal:  { inst: 'org_loud_ped', gain: -2.4, pan: 0, send: 0.4, release: 1.5, dyn: 18, lp: 1800 },   // the pedal samples carry a 4 kHz whistle
+  organ_arp:    { inst: 'org_loud_man', gain: -10.5, pan: 0.05, send: 0.45, depth: 6000, release: 0.25, dyn: 16 },
+  organ_pedal:  { inst: 'org_loud_ped', gain: -4.8, pan: 0, send: 0.4, release: 1.5, dyn: 18, lp: 5200 },
   clarinets:    { inst: 'cl_sus', gain: 0.4, pan: -0.1, send: 0.42, depth: 7000, release: 0.18, dyn: 20, legato: true },
   flutes:       { inst: 'fl_sus', gain: -3.25, pan: -0.2, send: 0.45, depth: 7000, release: 0.18, dyn: 20, legato: true },
   bassoons:     { inst: 'bsn_sus', gain: 0.65, pan: 0.15, send: 0.42, release: 0.6, dyn: 22, legato: true },

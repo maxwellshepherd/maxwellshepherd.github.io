@@ -24,7 +24,17 @@ Versilian Studios Chamber Orchestra 2, Community Edition
 Sam Gossner and contributors
 https://versilian-studios.com/vsco-community/
 https://github.com/sgossner/VSCO-2-CE
-CC0. Orchestral sections, solo instruments, organ and percussion.
+CC0. Orchestral sections, solo instruments and percussion, including
+the solo violin and violin section.
+
+Bureå Church organ sampleset
+Lars Palo and Graham Goode. Organ by Hammarbergs Orgelbyggeri, 1967.
+https://familjenpalo.se/vpo/about-burea-church/
+Creative Commons Attribution-ShareAlike 2.5 Sweden
+https://creativecommons.org/licenses/by-sa/2.5/se/deed.en
+Individual stops mixed into three registrations, narrowed in stereo,
+looped and balanced. The edited organ recordings in org_q_man,
+org_loud_man and org_loud_ped are shared under the same license.
 
 Versilian Community Sample Library
 Sam Gossner and contributors
