@@ -69,6 +69,11 @@ void main(){
   float brightness=total*stepSize/(.089*w);
   float mid=clamp((along+cosine*(lo+hi)*.5)/len,0.,1.);
   float haze=.94+.061*sin(time*.53+mid*23.)+.034*sin(time*.37-mid*49.);
+  // A laser is far thinner than a stage light, so it shows every wisp of
+  // smoke it passes through and dies away where the air is clear.
+  float thin=1.-smoothstep(.3,.8,w);
+  float wisp=.5+.27*sin(mid*17.-time*.31+axis.x*9.)+.17*sin(mid*41.+time*.43)+.13*sin(mid*97.-time*.9);
+  haze*=mix(1.,(.35+1.3*wisp*wisp)*(1.25-.95*mid),thin);
   float power=max(tint.x,max(tint.y,tint.z));
   vec3 light=tint*tint*(.106/power+.51);
   gl_FragColor=vec4(light*haze*min(1.5,brightness)*(.91-.44*mid),1.);

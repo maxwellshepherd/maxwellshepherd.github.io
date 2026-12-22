@@ -1,25 +1,28 @@
 import * as T from '../vendor/three.module.min.js';
 import {film} from './film.js';
-import {randomSource,surface,luminous} from './materials.js';
-import {group,rod,ball,glow} from './rig.js';
+import {randomSource} from './materials.js';
 
 // The skyline lives beyond the playable deck. Render it into reflections
-// and the environment probe, outside the stage's shadow frustum.
+// and the environment probe, outside the stage's shadow frustum. A photograph
+// of a real city takes its place as soon as it has loaded.
 const facade=`
 ${film}
 uniform float hdr,probeReady;
 varying vec3 point,face,extent,world;
-varying float id;
+varying float tag;
 float hash(vec2 p){
   vec3 b=fract(vec3(p.xyx)*vec3(.1031,.103,.0973));
   b+=dot(b,b.yzx+33.33);
   return fract((b.x+b.y)*b.z);
 }
+float shellOf(float id){return hash(vec2(id,137.));}
 void main(){
+  // Interpolation leaves tiny errors that would scramble the hashes.
+  float id=floor(tag+.5);
   // Use the same number of complete window bays on opposite walls.
   vec2 xy=vec2(dot(point.xz,abs(face.zx)),point.y);
   vec2 dims=vec2(dot(extent.xz,abs(face.zx)),extent.y);
-  vec2 grid=max(vec2(1.),floor(dims*vec2(6.+3.*fract(id*.781),4.1)));
+  vec2 grid=max(vec2(1.),floor(dims*vec2(4.6+3.1*fract(id*.781),3.5+.9*shellOf(id))));
   vec2 uv=(xy/max(vec2(.001),dims)+.5)*grid;
   vec2 px=max(vec2(.001),fwidth(uv));
   vec2 at=fract(uv),cell=floor(uv);
@@ -32,13 +35,14 @@ void main(){
   vec2 cutoff=vec2(.097,.137+.116*shell);
   vec2 glass=smoothstep(cutoff-.5*px,cutoff+.5*px,frame);
   float clear=glass.x*glass.y*(1.-abs(face.y));
-  float light=step(.69,.34*room+.44*office+.32*floorLight+.06*shell);
+  // Whole floors and suites work late together. Some towers are nearly dark.
+  float light=step(.6+.34*fract(id*.317),.2*room+.5*office+.4*floorLight+.06*shell);
   float tint=hash(vec2(cell.y*3.,id*2.));
-  vec3 color=mix(vec3(.18,.33,.84),vec3(.7,.86,1.),inner);
-  if(tint>.76)color=mix(vec3(1.,.3,.09),vec3(1.,.72,.48),room);
+  vec3 color=mix(vec3(.42,.6,.95),vec3(1.,.93,.8),inner);
+  if(tint>.5)color=mix(vec3(1.,.47,.17),vec3(1.,.74,.45),room);
   float blinds=1.-.76*step(at.y,.61*fract(inner*93.));
   float rows=smoothstep(.35,.7,floorLight);
-  vec3 pane=color*(.026+.028*room+light*blinds*(.46+.94*inner));
+  vec3 pane=color*(.016+.02*room+light*blinds*(1.1+2.3*inner));
   // Narrow mullions and roof strips have analytic coverage. Fade the
   // random pattern before an entire window fits inside a single pixel.
   vec3 trim=mix(vec3(.03,.23,1.),vec3(.9,.019,.21),step(.57,shell));
@@ -53,8 +57,12 @@ void main(){
   float roll=1.-smoothstep(.44,1.1,max(px.x,px.y));
   base+=mix(vec3(.021,.027,.055),pane*clear,roll)*(.19+.14*shell);
   base+=trim*trimLight*.38;
-  base=mix(base,vec3(.033,.027,.11),.47*layer+.28*fog);
-  base+=vec3(.028,.005,.021)*fog*(.62+.32*sin(world.x*.36));
+  // City air. Streets light it from below, and each block behind the
+  // last is paler and holds less contrast.
+  float near=smoothstep(-6.,6.,world.y);
+  vec3 street=mix(vec3(.27,.115,.06),vec3(.12,.045,.13),.5+.5*sin(world.x*.21+1.));
+  vec3 air=mix(street,vec3(.034,.033,.078),near);
+  base=mix(base,air,clamp(.12+.62*layer+.3*fog,0.,.86));
   base*=.37+.19*smoothstep(4.,13.,abs(world.x));
   if(probeReady<.5)base=sqrt(base/(1.+base));
   else if(hdr<.5)base=develop(base);
@@ -62,7 +70,7 @@ void main(){
 }`;
 
 export function skyline(rig){
-  const rand=randomSource(47),towers=[],mast=surface(0x181c32,.74,.48);
+  const rand=randomSource(47),towers=[];
   for(const [radius,count] of [[18,47],[26,76],[37,107]]){
     for(let i=0;i<count;i++){
       const a=((i+rand()*.17)/(count-1)-.5)*4.61;
@@ -82,12 +90,6 @@ export function skyline(rig){
         course(h,h+.33,w*.83,d*.83);
         course(h+.33,h+.48+rand()*.81,w*.42,d*.52);
       }
-      if(h>6&&rand()>.51){
-        const g=group(rig.root,x,h,z),y=1.39+rand()*1.54;
-        rod(g,mast,[0,0,0],[0,y,0],.024);
-        ball(g,luminous(0xff254b,2),0,y,0,.038);
-        glow(g,0xff2745,0,y+.02,0,1.34,.67);
-      }
     }
   }
   const {hdr,probeReady}=rig.surfaces.uniforms;
@@ -95,12 +97,12 @@ export function skyline(rig){
     uniforms:{hdr,probeReady},
     vertexShader:`
       varying vec3 point,face,extent,world;
-      varying float id;
+      varying float tag;
       void main(){
         extent=vec3(length(instanceMatrix[0].xyz),length(instanceMatrix[1].xyz),length(instanceMatrix[2].xyz));
         point=position*extent;
         face=normal;
-        id=float(gl_InstanceID)+1.;
+        tag=float(gl_InstanceID)+1.;
         world=(instanceMatrix*vec4(position,1.)).xyz;
         gl_Position=projectionMatrix*viewMatrix*vec4(world,1.);
       }`,fragmentShader:facade

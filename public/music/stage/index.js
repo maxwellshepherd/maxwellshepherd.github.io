@@ -29,7 +29,7 @@ export class Stage {
     this.camera.layers.enable(1);
     this.visible=true;
     this.active=true;
-    this.quality=1;this.fastWindows=0;
+    this.quality=1;this.fastWindows=0;this.refined=0;
     this.render=this.render.bind(this);
     this.draw=this.draw.bind(this);
     this.controls();
@@ -58,7 +58,8 @@ export class Stage {
       const rig=this.rig=new Rig(mode==='synth');
       finishes(rig.electronic).then(images=>{
         if(this.rig!==rig)return;
-        applyFinishes(rig.surfaces.uniforms,images);
+        applyFinishes(rig,images);
+        rig.surfaces.capture(this.renderer,rig.scene,rig.shells);
         if(this.lens)this.lens.lastRig=null;
         this.draw();
       });
@@ -98,12 +99,15 @@ export class Stage {
     const {canvas,renderer,camera,director,rig,player}=this;
     const running=player?.running&&player.ctx.state==='running';
     const still=reduced.matches;
-    if(!this.dirty&&still&&ms-this.last<100){
-      if(running)this.raf=requestAnimationFrame(this.render);
+    if(!this.dirty&&still&&running&&ms-this.last<100){
+      this.raf=requestAnimationFrame(this.render);
       return;
     }
     const w=canvas.clientWidth,h=canvas.clientHeight;
     if(!w||!h)return;
+    // Nothing moves while the music is paused. Spend a few more frames on
+    // the same picture, so soft shadows and edges settle, and then stop.
+    this.refined=this.dirty||running?0:this.refined+1;
     if(this.dirty||!running||still){
       this.frames=0;this.since=ms;
     }else if(++this.frames>=80){
@@ -123,7 +127,6 @@ export class Stage {
     if(canvas.width!==width||canvas.height!==height)renderer.setSize(width,height,false);
     camera.aspect=w/h;
     rig.surfaces.uniforms.viewHeight.value=height;
-    camera.updateProjectionMatrix();
     // Some devices advance currentTime in blocks longer than a video
     // frame. Interpolate between observations, always locking back to
     // the output clock on pause, discontinuities and hidden-tab returns.
@@ -132,23 +135,27 @@ export class Stage {
     const time=running && Math.abs(estimate-audible)<.033?
       estimate+(audible-estimate)*.16:audible;
     this.audioTime=time;
-    director.frame(player,still,time);
+    if(!this.refined)director.frame(player,still,time);
+    // The director chooses the lens angle, so this has to come after it.
+    camera.updateProjectionMatrix();
     const shot=director.caption(player);
     if(this.caption!==shot){
       $('shot').textContent=this.caption=shot;
       $('shot').hidden=director.mode!=='auto'||!!director.manual;
     }
-    rig.perform(player,time,still);
+    if(!this.refined){
+      rig.perform(player,time,still);
+    }
     const focus=director.shot.tracks?director.last.distance:0;
     if(this.lens)this.lens.draw(renderer,rig,camera,focus,width,height,running&&!still,
-      director.shot,this.quality,director.last.aperture);
+      director.shot,this.quality,director.last.aperture,this.refined);
     else{
       rig.surfaces.uniforms.reflectionStrength.value=0;
       renderer.render(rig.scene,camera);
     }
     this.dirty=false;
     this.last=ms;
-    if(running)this.raf=requestAnimationFrame(this.render);
+    if(running||this.lens&&this.refined<32)this.raf=requestAnimationFrame(this.render);
   }
   cameraMode(){
     const manual=!!this.director.manual;

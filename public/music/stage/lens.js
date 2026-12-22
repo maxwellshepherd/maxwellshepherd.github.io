@@ -45,7 +45,7 @@ void main(){
 const resolve=`
 uniform sampler2D history,depth;
 uniform mat4 toPrevious;
-uniform float accumulate,nearClip,farClip;
+uniform float accumulate,settled,nearClip,farClip;
 float packDistance(float d){
   float z=nearClip*farClip/(farClip-d*(farClip-nearClip));
   return z/(z+8.);
@@ -57,6 +57,11 @@ void main(){
   float z=min(min(textureLod(depth,at+sub,0.).r,textureLod(depth,at-sub,0.).r),
               min(textureLod(depth,at+sub.xx,0.).r,textureLod(depth,at-sub.xx,0.).r));
   vec3 center=texture2D(source,at).rgb;
+  if(settled>.5){
+    // The same picture again, from other sample points. Average them all.
+    gl_FragColor=vec4(mix(center,texture2D(history,at).rgb,settled/(settled+1.)),packDistance(z));
+    return;
+  }
   vec2 x=vec2(stepUV.x,0.),y=vec2(0.,stepUV.y);
   vec3 l=texture2D(source,at-x).rgb,r=texture2D(source,at+x).rgb;
   vec3 t=texture2D(source,at+y).rgb,b=texture2D(source,at-y).rgb;
@@ -73,19 +78,45 @@ void main(){
   float disocclusion=abs(past.a-packDistance(clamp(prev.z,0.,1.)));
   float valid=accumulate*(1.-.33*smoothstep(.005,.026,disocclusion));
   if(old.w<=0.||any(greaterThan(abs(prev.xy-.5),vec2(.5))))valid=0.;
-  vec3 clipped=clamp(past.rgb,lo-.009,hi+.009);
+  vec3 clipped=clamp(past.rgb,lo-.012-.08*(hi-lo),hi+.012+.08*(hi-lo));
   float change=length(clipped-current);
   float trust=1.-smoothstep(.248,.76,change)*.435;
-  gl_FragColor=vec4(mix(current,clipped,valid*.855*trust),packDistance(z));
+  gl_FragColor=vec4(mix(current,clipped,valid*.91*trust),packDistance(z));
 }`;
 
+// Keep a half-size copy of the lit frame for reflections in the next one.
+const remember=`
+uniform sampler2D depth;
+uniform float nearClip,farClip;
+void main(){
+  float z=textureLod(depth,at,0.).r;
+  gl_FragColor=vec4(min(texture2D(source,at).rgb,vec3(14.)),nearClip*farClip/(farClip-z*(farClip-nearClip)));
+}`;
+
+// Meter the lit scene on a coarse grid, as a camera would. The middle of
+// the frame counts most. One texel keeps the running average of the log.
+const meter=`
+uniform sampler2D before;
+uniform float rate;
+void main(){
+  float sum=0.,total=0.;
+  for(int j=0;j<14;j++)for(int i=0;i<14;i++){
+    vec2 uv=(vec2(i,j)+.5)/14.,d=uv-.5;
+    float w=exp(-4.*dot(d,d));
+    sum+=w*log(.002+min(4.,dot(textureLod(source,uv,0.).rgb,vec3(.27,.63,.1))));
+    total+=w;
+  }
+  float last=texelFetch(before,ivec2(0),0).r;
+  gl_FragColor=vec4(mix(last,sum/total,rate),0.,0.,1.);
+}`;
 
 const composite=`
 ${film}
 uniform float hdr;
-uniform sampler2D depth,glow,veil,shafts;
-uniform float nearClip,farClip,focus,club,aperture;
+uniform sampler2D depth,glow,veil,shafts,metered;
+uniform float nearClip,farClip,focus,club,aperture,tick,spin;
 uniform vec2 frustum,outputPixel;
+float sq(float a){return a*a;}
 float distanceToLens(vec2 uv){
   float z=textureLod(depth,uv,0.).x;
   return (nearClip*farClip)/(farClip-z*(farClip-nearClip));
@@ -96,7 +127,12 @@ vec3 reconstruct(vec2 uv,float z){
 // Contact shading follows the animated keys, rods and finger pads.
 float occlusion(float d,float noise){
   vec3 p=reconstruct(at,d);
-  vec3 normal=normalize(cross(dFdx(p),dFdy(p))+vec3(0.,0.,1e-10));
+  // Step towards whichever neighbour lies on the same surface. Screen
+  // derivatives come in blocks of two pixels and bead along thin trim.
+  vec2 e=vec2(outputPixel.x,0.),f=vec2(0.,outputPixel.y);
+  vec3 r=reconstruct(at+e,distanceToLens(at+e))-p,l=p-reconstruct(at-e,distanceToLens(at-e));
+  vec3 t=reconstruct(at+f,distanceToLens(at+f))-p,b=p-reconstruct(at-f,distanceToLens(at-f));
+  vec3 normal=normalize(cross(abs(r.z)<abs(l.z)?r:l,abs(t.z)<abs(b.z)?t:b)+vec3(0.,0.,1e-10));
   float radius=clamp(.04*d,.08,.47);
   float phase=noise*6.2831853;
   vec2 u=vec2(cos(phase),sin(phase));
@@ -109,38 +145,48 @@ float occlusion(float d,float noise){
     blocked+=max(0.,(dot(ray,normal)-.0015)/max(.0001,gap)-.09)
       *(1.-smoothstep(.15*radius,radius,gap));
   }
-  return clamp(1.-blocked*.159,.38,1.);
+  return clamp(1.-blocked*.2,.3,1.);
 }
 void main(){
-  float grain=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.005837))));
+  float grain=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.005837)))+tick*.618034);
   float d0=distanceToLens(at);
   float discontinuity=smoothstep(.012,.083,fwidth(d0)/d0);
-  float ao=mix(1.,occlusion(d0,grain),.88*(1.-discontinuity));
-  // Integrate across the *display* pixel. A single bilinear lookup
-  // undersamples diagonals whenever the two grids are out of alignment.
-  vec2 h=outputPixel*.272;
-  vec3 a=texture2D(source,at+h).rgb,b=texture2D(source,at-h).rgb;
-  vec3 e=texture2D(source,at+vec2(h.x,-h.y)).rgb,f=texture2D(source,at+vec2(-h.x,h.y)).rgb;
-  vec3 c=(a+b+e+f)*.25;
-  if(hdr>.5){
-    vec3 bounded=.25*(sqrt(a)+sqrt(b)+sqrt(e)+sqrt(f));
-    c=mix(c,bounded*bounded,.64);
+  // Depth is too coarse to shade contacts across the river.
+  float near=1.-smoothstep(34.,42.,d0);
+  float ao=near>0.?mix(1.,occlusion(d0,grain),.96*(1.-discontinuity)*near):1.;
+  // Integrate across the *display* pixel. The two grids rarely line up,
+  // and a few bilinear lookups would turn thin bright trim into beads.
+  ivec2 size=textureSize(source,0);
+  vec2 texel=at*vec2(size)-.5;
+  ivec2 corner=ivec2(floor(texel))-1;
+  float ratio=outputPixel.x*float(size.x),sharp=.5/max(.1,sq(.39*ratio));
+  vec3 c=vec3(0.),bounded=vec3(0.);
+  float sum=0.;
+  for(int j=0;j<4;j++)for(int i=0;i<4;i++){
+    ivec2 q=corner+ivec2(i,j);
+    vec2 d=vec2(q)-texel;
+    float w=exp(-sharp*dot(d,d));
+    vec3 s=texelFetch(source,clamp(q,ivec2(0),size-1),0).rgb;
+    c+=s*w;bounded+=sqrt(s)*w;sum+=w;
   }
+  c/=sum;bounded/=sum;
+  if(hdr>.5)c=mix(c,bounded*bounded,.64);
   // A thin-lens circle of confusion. Background samples falling on
   // a focused silhouette do not drag a bright edge across the subject.
   vec2 sub=outputPixel*vec2(.25,-.25);
   float plane=min(min(distanceToLens(at+sub),distanceToLens(at-sub)),
                   min(distanceToLens(at+sub.xx),distanceToLens(at-sub.xx)));
   float radius=focus>0.?clamp((abs(1.-focus/plane)-.105)*aperture,0.,6.4):
-    club*3.1*smoothstep(35.,54.,plane);
+    club*.5*smoothstep(31.,46.,plane);
   if(radius>.33){
     vec2 d=outputPixel*radius;
-    vec2 p=vec2(.53,.84);
+    float swing=1.0078+spin*2.399963,inset=fract(.6+spin*.618034);
+    vec2 p=vec2(cos(swing),sin(swing));
     mat2 turn=mat2(-.73737,-.67549,.67549,-.73737);
     float total=1.;
     for(int i=0;i<16;i++){
       p=turn*p;
-      vec2 tap=at+p*d*sqrt((float(i)+.6)/16.);
+      vec2 tap=at+p*d*sqrt((float(i)+inset)/16.);
       float z=distanceToLens(tap);
       float weight=plane>focus ? smoothstep(.91,1.06,z/(focus>0.?focus:34.)):1.;
       c+=min(vec3(12.),textureLod(source,tap,0.).rgb)*weight;
@@ -155,9 +201,17 @@ void main(){
   float peak=max(c.r,max(c.g,c.b));
   if(hdr>.5){
     c*=mix(ao,1.,smoothstep(.7,2.2,peak));
-    c+=(.057*bloom+.049*spread)*(.6+club*.48);
+    c+=(.044*bloom+.026*spread)*(.6+club*.85);
     c+=texture2D(shafts,at).rgb;
-    c=develop(c*(.82+.25*vignette));
+    // Open up for the dark inside of the piano, and barely at all for a
+    // night skyline. A partial correction keeps dark scenes dark.
+    float level=texelFetch(metered,ivec2(0),0).r;
+    float under=mix(-2.45,-3.03,club)-level;
+    float exposure=min(exp(.25*min(0.,under)+1.25*max(0.,under-.45)),mix(3.4,1.2,club));
+    // Balance for the tungsten key, as a stage photographer would: keys and
+    // paper come out nearly white, and the wood keeps some of its warmth.
+    c*=mix(vec3(.8835,1.,1.357),vec3(1.),club);
+    c=develop(c*(.82+.25*vignette)*exposure);
   }else{
     c+=.72*texture2D(shafts,at).rgb;
     c*=mix(sqrt(ao),1.,smoothstep(.45,.98,peak))*(.91+.12*vignette);
@@ -165,7 +219,7 @@ void main(){
   }
   float luma=dot(c,vec3(.27,.63,.10));
   c=mix(vec3(luma),c,1.045);
-  gl_FragColor=vec4(c+(grain-.5)*.005,1.);
+  gl_FragColor=vec4(c+(grain-.5)*.008,1.);
 }`;
 
 function pass(fragmentShader,extra={}){
@@ -178,7 +232,9 @@ export class Lens {
     this.hdr={value:+hdr};
     const type=hdr?T.HalfFloatType:T.UnsignedByteType;
     this.reflection=new T.WebGLRenderTarget(1,1,{type,generateMipmaps:true,minFilter:T.LinearMipmapLinearFilter});
-    this.keyboard=new T.WebGLRenderTarget(1,1,{type});
+    this.keyboard=new T.WebGLRenderTarget(1,1,{type,samples});
+    this.lidImage=new T.WebGLRenderTarget(1,1,{type,samples,generateMipmaps:true,minFilter:T.LinearMipmapLinearFilter});
+    this.lidView=new T.Matrix4();this.crop=new T.Matrix4();this.lidPoint=new T.Vector4();
     this.black=new T.Color(0);
     this.mirrorCamera=new T.PerspectiveCamera();
     this.forward=new T.Vector3();
@@ -186,19 +242,57 @@ export class Lens {
     this.camera=new T.Camera();
     this.extract=pass(extract,{hdr:this.hdr});this.blur=pass(blur);
     this.main=new T.WebGLRenderTarget(1,1,{samples,type,depthTexture:new T.DepthTexture(1,1)});
+    if(hdr){
+      this.memory=new T.WebGLRenderTarget(1,1,{type,depthBuffer:false,generateMipmaps:true,minFilter:T.LinearMipmapLinearFilter});
+      this.remember=pass(remember,{depth:{value:this.main.depthTexture},nearClip:{value:0},farClip:{value:0}});
+    }
+    this.meters=[0,1].map(()=>new T.WebGLRenderTarget(1,1,{type,depthBuffer:false,minFilter:T.NearestFilter,magFilter:T.NearestFilter}));
+    this.meter=pass(meter,{before:{value:null},rate:{value:1}});
     this.shafts=new Shafts(this.main.depthTexture,type);
-    this.frames=[0,1].map(()=>new T.WebGLRenderTarget(1,1,{depthBuffer:false}));
+    this.frames=[0,1].map(()=>new T.WebGLRenderTarget(1,1,{type,depthBuffer:false}));
+    this.tick=0;
     this.flip=0;
     this.previous=new T.Matrix4();this.current=new T.Matrix4();
     this.aa=pass(resolve,{history:{value:null},depth:{value:this.main.depthTexture},
-      accumulate:{value:0},toPrevious:{value:new T.Matrix4()},nearClip:{value:0},farClip:{value:0}});
+      accumulate:{value:0},settled:{value:0},toPrevious:{value:new T.Matrix4()},nearClip:{value:0},farClip:{value:0}});
     const small=(type)=>new T.WebGLRenderTarget(1,1,{type,depthBuffer:false});
     this.image=small();
-    this.output=pass('void main(){gl_FragColor=vec4(texture2D(source,at).rgb,1.);}');
+    // Restore the acutance lost in resampling, without halos: the result
+    // never leaves the range of the neighbouring pixels by much.
+    // Then the last traits of a real camera: corners a little softer than
+    // the middle, with a trace of colour fringing, and sensor grain that
+    // shows in the shadows. Grain comes last, or averaging would remove it.
+    this.output=pass(`uniform float seed,grit;
+    float speck(vec2 p){
+      vec3 q=fract(vec3(p.xyx)*.1031+seed*.0137);
+      q+=dot(q,q.yzx+33.33);
+      return fract((q.x+q.y)*q.z);
+    }
+    float bell(vec2 p){return speck(p)+speck(p+vec2(37.,91.))-1.;}
+    void main(){
+      vec2 x=vec2(stepUV.x,0.),y=vec2(0.,stepUV.y);
+      vec2 off=at-.5;
+      float far=smoothstep(.12,.5,dot(off,off));
+      vec2 fringe=normalize(off+1e-5)*stepUV*.9*far;
+      vec3 c=texture2D(source,at).rgb;
+      c.r=mix(c.r,texture2D(source,at+fringe).r,step(.001,far));
+      c.b=mix(c.b,texture2D(source,at-fringe).b,step(.001,far));
+      vec3 l=texture2D(source,at-x).rgb,r=texture2D(source,at+x).rgb;
+      vec3 t=texture2D(source,at+y).rgb,b=texture2D(source,at-y).rgb;
+      vec3 lo=min(c,min(min(l,r),min(t,b))),hi=max(c,max(max(l,r),max(t,b)));
+      c=clamp(c+(c-.25*(l+r+t+b))*mix(.62,.05,far),lo-.045,hi+.045);
+      // Neighbouring pixels share some grain, as they do after demosaicing.
+      vec2 p=gl_FragCoord.xy;
+      float shared=.6*bell(p)+.25*(bell(p+vec2(1.,0.))+bell(p+vec2(0.,1.)));
+      vec3 tint=vec3(bell(p+211.),0.,bell(p+467.))*.35;
+      float luma=dot(c,vec3(.27,.63,.1));
+      float amount=.019*smoothstep(.0,.14,luma)*(1.-.7*smoothstep(.25,.85,luma))+.0035;
+      gl_FragColor=vec4(c+(shared+tint)*amount*grit,1.);
+    }`,{seed:{value:0},grit:{value:1}});
     this.temp=small(type);this.glow=small(type);this.veil=small(type);this.wide=small(type);
     this.finish=pass(composite,{hdr:this.hdr,shafts:{value:this.shafts.buffer.texture},aperture:{value:5.8},
-      depth:{value:this.main.depthTexture},glow:{value:this.glow.texture},veil:{value:this.veil.texture},
-      frustum:{value:new T.Vector2()},outputPixel:{value:new T.Vector2()},nearClip:{value:0},farClip:{value:0},focus:{value:0},club:{value:0}
+      metered:{value:null},depth:{value:this.main.depthTexture},glow:{value:this.glow.texture},veil:{value:this.veil.texture},
+      frustum:{value:new T.Vector2()},outputPixel:{value:new T.Vector2()},nearClip:{value:0},farClip:{value:0},focus:{value:0},club:{value:0},tick:{value:0},spin:{value:0}
     });
     this.quad=new T.Mesh(new T.PlaneGeometry(2,2),this.extract);
     this.quad.frustumCulled=false;
@@ -223,7 +317,7 @@ export class Lens {
     m.up.copy(camera.up).reflect(normal);
     m.lookAt(this.forward.add(m.position));
     m.updateMatrixWorld();
-    target.setSize(Math.max(1,width>>1),Math.max(1,height>>1));
+    target.setSize(Math.max(1,Math.round(width*.7)),Math.max(1,Math.round(height*.7)));
     const bg=rig.scene.background;
     rig.scene.background=this.black;
     renderer.setRenderTarget(target);
@@ -233,6 +327,52 @@ export class Lens {
     u.keyMatrix.value.multiplyMatrices(m.projectionMatrix,m.matrixWorldInverse);
     u.keyImage.value=target.texture;
     u.keySheen.value=Math.min(1,(9-distance)/2);
+  }
+  // Mirror the stage in whichever face of the piano lid is in view. The
+  // projection is cropped to the lid, so few pixels need shading.
+  reflectLid(renderer,rig,camera,width,height){
+    const u=rig.surfaces.uniforms;
+    u.lidShare.value=0;u.lidImage.value=null;
+    const face=rig.lid?.find(f=>f.plane.distanceToPoint(camera.position)>.02);
+    if(!face)return;
+    const {plane,outline}=face,m=this.mirrorCamera,offset=plane.distanceToPoint(camera.position);
+    m.layers.mask=camera.layers.mask;
+    m.projectionMatrix.copy(camera.projectionMatrix);
+    m.position.copy(camera.position).addScaledVector(plane.normal,-2*offset);
+    camera.getWorldDirection(this.forward).reflect(plane.normal);
+    m.up.set(0,1,0).applyQuaternion(camera.quaternion).reflect(plane.normal);
+    m.lookAt(this.forward.add(m.position));
+    m.updateMatrixWorld();
+    const view=this.lidView.multiplyMatrices(m.projectionMatrix,m.matrixWorldInverse),q=this.lidPoint;
+    let x0=1,x1=-1,y0=1,y1=-1,behind=0;
+    for(const p of outline){
+      q.set(p.x,p.y,p.z,1).applyMatrix4(view);
+      if(q.w<.05){behind++;continue;}
+      x0=Math.min(x0,q.x/q.w);x1=Math.max(x1,q.x/q.w);y0=Math.min(y0,q.y/q.w);y1=Math.max(y1,q.y/q.w);
+    }
+    if(behind===outline.length)return;
+    if(behind){x0=y0=-1;x1=y1=1;}
+    x0=Math.max(-1,x0-.02);y0=Math.max(-1,y0-.02);x1=Math.min(1,x1+.02);y1=Math.min(1,y1+.02);
+    if(x1-x0<.03||y1-y0<.03)return;
+    const sx=2/(x1-x0),sy=2/(y1-y0);
+    this.crop.set(sx,0,0,-(x0+x1)/(x1-x0),0,sy,0,-(y0+y1)/(y1-y0),0,0,1,0,0,0,0,1);
+    m.projectionMatrix.premultiply(this.crop);
+    this.lidImage.setSize(Math.max(8,Math.round(width*.85/sx)),Math.max(8,Math.round(height*.85/sy)));
+    const {normal,constant}=plane;
+    u.mirror.value=null;u.reflecting.value=1;
+    const strength=u.reflectionStrength.value;
+    u.reflectionStrength.value=0;
+    u.clip.value.set(normal.x,normal.y,normal.z,constant-.02);
+    renderer.setRenderTarget(this.lidImage);
+    renderer.render(rig.scene,m);
+    renderer.setRenderTarget(null);
+    u.clip.value.set(0,1,0,-.002);
+    u.reflecting.value=0;u.reflectionStrength.value=strength;
+    if(strength)u.mirror.value=this.reflection.texture;
+    u.lidMatrix.value.multiplyMatrices(m.projectionMatrix,m.matrixWorldInverse);
+    u.lidPlane.value.set(normal.x,normal.y,normal.z,constant);
+    u.lidImage.value=this.lidImage.texture;
+    u.lidShare.value=1;
   }
   // Reflect the current stage, including moving laser fans and emitters.
   // Lacquered wood needs a softer reflection than the rooftop floor.
@@ -261,19 +401,36 @@ export class Lens {
     uniforms.reflecting.value=0;
     uniforms.reflectionStrength.value=1;
   }
-  draw(renderer,rig,camera,focus,width,height,playing,cut,quality=1,aperture=5.8){
+  draw(renderer,rig,camera,focus,width,height,playing,cut,quality=1,aperture=5.8,refined=0){
+    // Turn every sampling pattern a little further each frame, so its
+    // noise averages out. A fresh still always starts from the same one.
+    this.tick=playing||refined?(this.tick+1)%987:0;
+    this.finish.uniforms.tick.value=this.tick;
+    // Moving grain is far more visible than grain in a still.
+    this.output.uniforms.seed.value=playing?this.tick:0;
+    this.output.uniforms.grit.value=playing?.3:1;
+    rig.surfaces.uniforms.tick.value=this.finish.uniforms.spin.value=refined?this.tick:0;
+    const reach=refined?.00034*Math.sqrt((refined*.618034)%1):0,turn=refined*2.399963;
+    rig.surfaces.uniforms.wobble.value.set(reach*Math.cos(turn),reach*Math.sin(turn));
+    if(refined){
+      const e=camera.projectionMatrix.elements;
+      e[8]+=2*((refined*.754878)%1-.5)/width;e[9]+=2*((refined*.569840)%1-.5)/height;
+      camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
+    }
     // Sample small and medium stages above display resolution. Preserve
     // a fixed pixel grid so paused shots and fine wires stay still.
     const displayW=width,displayH=height;
     this.finish.uniforms.outputPixel.value.set(1/width,1/height);
-    const scale=Math.max(1,Math.min(2,quality*2,Math.sqrt(6800000/(width*height))));
+    const scale=Math.max(1,Math.min(2,quality*2,Math.sqrt(4400000/(width*height))));
     width=Math.round(width*scale);height=Math.round(height*scale);
     rig.surfaces.uniforms.hdr.value=this.hdr.value;
     rig.setSecondary(true);
     try{
-      rig.surfaces.shadowPass(renderer,rig.scene);
+      rig.surfaces.shadowPass(renderer,rig.scene,camera);
       if(rig.electronic || quality>.72)this.reflect(renderer,rig,camera,width,height);
       else rig.surfaces.uniforms.reflectionStrength.value=0;
+      if(quality>.72)this.reflectLid(renderer,rig,camera,width,height);
+      else rig.surfaces.uniforms.lidShare.value=0;
     }finally{
       rig.setSecondary(false);
     }
@@ -292,21 +449,8 @@ export class Lens {
     a.toPrevious.value.copy(this.current).invert().premultiply(this.previous);
     a.history.value=previous.texture;
     a.accumulate.value=reuse&&playing?1:0;
+    a.settled.value=reuse?refined:0;
     a.nearClip.value=camera.near;a.farClip.value=camera.far;
-    renderer.setRenderTarget(this.main);
-    // The mirror and software path retain the inexpensive beam quads.
-    rig.beams.layers.set(4);
-    try{
-      renderer.render(rig.scene,camera);
-      this.shafts.draw(renderer,rig,camera,displayW,displayH);
-    }finally{rig.beams.layers.set(1);}
-    this.previous.copy(this.current);
-    this.lastRig=rig;this.lastCut=cut;
-    this.flip=1-this.flip;
-    this.highWidth=width;this.highHeight=height;
-    resolved.setSize(displayW,displayH);
-    this.image.setSize(displayW,displayH);
-
     const filter=(mat,source,dest,x,y)=>{
       this.quad.material=mat;
       mat.uniforms.source.value=source.texture;
@@ -314,6 +458,49 @@ export class Lens {
       renderer.setRenderTarget(dest);
       renderer.render(this.scene,this.camera);
     };
+    // The mirror and software path retain the inexpensive beam quads.
+    rig.beams.layers.set(4);
+    try{
+      const s=rig.surfaces.uniforms;
+      const recall=this.memory&&quality>.72;
+      // There is nothing to reflect yet right after a cut. Light the new
+      // view once without traced reflections, then use that frame.
+      const known=recall&&this.lastRig===rig&&this.lastCut===cut&&this.known;
+      for(let pass=known||!recall?1:0;pass<2;pass++){
+        s.memory.value=pass&&recall?this.memory.texture:null;
+        s.recall.value=pass&&recall?1:0;
+        renderer.setRenderTarget(this.main);
+        rig.surfaces.depthPass(renderer,rig.scene,camera);
+        renderer.autoClearDepth=false;
+        try{renderer.render(rig.scene,camera);}finally{renderer.autoClearDepth=true;}
+        if(recall){
+          this.memory.setSize(Math.max(1,width>>1),Math.max(1,height>>1));
+          this.remember.uniforms.nearClip.value=camera.near;
+          this.remember.uniforms.farClip.value=camera.far;
+          s.memory.value=null;
+          filter(this.remember,this.main,this.memory,0,0);
+          s.memoryMatrix.value.copy(this.current);
+        }
+      }
+      this.known=!!recall;
+      this.shafts.draw(renderer,rig,camera,displayW,displayH);
+    }finally{rig.beams.layers.set(1);}
+    if(this.hdr.value){
+      // Settle at once on a new shot, then follow slowly while it plays.
+      const same=this.lastRig===rig&&this.lastCut===cut;
+      this.meters.reverse();
+      this.meter.uniforms.before.value=this.meters[1].texture;
+      this.meter.uniforms.rate.value=same?(playing?.02:0):1;
+      filter(this.meter,this.main,this.meters[0],0,0);
+      this.finish.uniforms.metered.value=this.meters[0].texture;
+    }
+    this.previous.copy(this.current);
+    this.lastRig=rig;this.lastCut=cut;
+    this.flip=1-this.flip;
+    this.highWidth=width;this.highHeight=height;
+    resolved.setSize(displayW,displayH);
+    this.image.setSize(displayW,displayH);
+
     filter(this.extract,this.main,this.glow,1/width,1/height);
     filter(this.blur,this.glow,this.temp,1/w,0);
     filter(this.blur,this.temp,this.glow,0,1/h);
@@ -331,5 +518,6 @@ export class Lens {
     filter(this.finish,this.main,this.image,1/width,1/height);
     filter(this.aa,this.image,resolved,1/displayW,1/displayH);
     filter(this.output,resolved,null,1/displayW,1/displayH);
+    if(refined)camera.updateProjectionMatrix();
   }
 }

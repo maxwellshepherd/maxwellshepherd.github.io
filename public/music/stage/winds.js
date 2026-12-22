@@ -1,4 +1,5 @@
-import {vec,between,group,drum,rod,ring,hoop,ball,bend,lathe,moving,pi} from './rig.js';
+import * as T from '../vendor/three.module.min.js';
+import {vec,between,group,drum,rod,ring,hoop,ball,bend,lathe,carve,moving,pi} from './rig.js';
 import {gold,brass,black,silver,ivory,walnut,surface} from './materials.js';
 import {woodwind,auxiliaryKeys} from './fingering.js';
 import {hold,smooth} from './motion.js';
@@ -29,6 +30,12 @@ function reed(g,x,y,z,s=1){
     blade.scale.z*=.33;blade.rotation.x=-way*.058;
   }
 }
+// The boot holds two parallel bores, so its section is a rounded oblong.
+function boot(g,m,low,high,r,bevel=.007){
+  const s=new T.Shape(),q=r-bevel;
+  s.absarc(0,0,q,pi/2,pi*1.5,false);s.absarc(.174,0,q-.006,-pi/2,pi/2,false);s.closePath();
+  carve(g,m,0,low+bevel,0,s,high-low-2*bevel,bevel,20).rotation.x=-pi/2;
+}
 function tube(g,track,r){
   if(track==='flutes'){
     drum(g,silver,0,0,0,r,1.99);
@@ -38,17 +45,18 @@ function tube(g,track,r){
     ball(g,silver,0,.742,.049,.066,.104,.017);
     ball(g,black,0,.742,.065,.024,.03,.003);
     ring(g,silver,0,.742,.066,.029,.003).scale.x*=.85;
-    drum(g,black,0,-.996,0,.041,.002);
+    drum(g,black,0,-1.001,0,.043,.004);
   }else if(track==='bassoons'){
-    const cherry=surface(0x862b16,.055,.84,1);
+    const cherry=surface(0x6f3220,.045,.84,1);
     drum(g,cherry,0,.093,0,.096,2.454,.111);
     drum(g,cherry,.174,-.32,0,.091,1.62,.059);
-    ball(g,cherry,.077,-.986,0,.182,.255,.107);
-    ball(g,silver,.077,-1.128,0,.181,.124,.106);
-    for(const y of [-1.08,-.36,.88,1.278])collar(g,0,y,.113,.047);
-    for(const y of [-.352,.457])collar(g,.174,y,y<0?.086:.066);
+    boot(g,cherry,-1.14,-.37,.106);
+    boot(g,silver,-.4,-.35,.111);
+    boot(g,silver,-1.192,-1.085,.112,.026);
+    for(const y of [.88,1.278])collar(g,0,y,.113,.047);
+    collar(g,.174,.457,.066);
     lathe(g,cherry,0,1.29,0,[[.109,0],[.112,.09],[.129,.16],[.127,.205],[.084,.205],[.077,0]]);
-    collar(g,0,1.491,.129,.042,ivory);
+    lathe(g,ivory,0,1.491,0,[[.122,-.024],[.133,-.02],[.136,0],[.132,.02],[.118,.027],[.092,.023],[.083,.004]]);
     drum(g,black,0,1.312,0,.084,.005);
     bend(g,silver,[[.174,.46,0],[.167,.689,.01],[.235,.845,.037],[.42,.825,.123],[.47,.742,.272],[.502,.78,.405]],.016,42);
     const tip=group(g,.502,.78,.405);tip.rotation.x=1.21;
@@ -167,12 +175,13 @@ function mechanism(tube,track){
 }
 
 export function winds(rig,stand,seats){
-  for(const [name,track,x,width,angle] of [
-    ['Flutes','flutes',-1.66,3.14,-.09],['Clarinets','clarinets',-.378,4.16,.16],
-    ['Oboe','oboe',.651,3.92,.19],['Bassoons','bassoons',1.56,4.96,.18]
+  // The reeds are seen over the raised lid of the piano, so look down on them.
+  for(const [name,track,x,width,angle,elevation] of [
+    ['Flutes','flutes',-1.66,3.14,-.09,.16],['Clarinets','clarinets',-.378,4.16,.16,.53],
+    ['Oboe','oboe',.651,3.92,.19,.53],['Bassoons','bassoons',1.56,4.96,.13,.56]
   ]){
     const bass=track==='bassoons',flute=track==='flutes';
-    const d=rig.desk(name,[x,flute?2.72:2.51,-1.47],width,angle,.16,track);
+    const d=rig.desk(name,[x,flute?2.72:2.51,-1.47],width,angle,elevation,track);
     const players=[];
     for(const offset of track==='clarinets'?[-.32,.32]:[0]){
       const p=group(rig.root,x+offset,.65,offset<0?-1.99:-1.56);
@@ -183,7 +192,9 @@ export function winds(rig,stand,seats){
       rod(p,brass,[0,1.41,0],[0,g.position.y,.16],.022);
       const clamp=group(g,0,flute?.501:bass?.882:-.104,0);
       hoop(clamp,brass,0,0,0,bass?.118:layouts[track].r+.01,.006);
-      rod(p,brass,[0,g.position.y-.211,0],clamp.position.clone().setZ(-layouts[track].r)
+      // The brace leaves the leaning post and follows it to the clamp.
+      const lean=.16*(g.position.y-.211-1.41)/(g.position.y-1.41);
+      rod(p,brass,[0,g.position.y-.211,lean],clamp.position.clone().setZ(-layouts[track].r)
         .applyQuaternion(g.quaternion).add(g.position).toArray(),.012);
       tube(g,track,layouts[track].r);
       players.push(mechanism(g,track));

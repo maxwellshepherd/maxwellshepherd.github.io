@@ -2,17 +2,27 @@ import {oscilloscope} from './scope.js';
 import {skyline} from './skyline.js';
 import {synthInstruments} from './synth-instruments.js';
 import {surface,luminous,silver,black,dark} from './materials.js';
-import {pi,tau,clamp,vec,wire,between,group,moving,box,drum,ball,ring,hoop,rod,lathe,bend,glow,shade,beam} from './rig.js';
+import {pi,tau,clamp,vec,wire,between,group,moving,box,drum,ball,ring,hoop,rod,lathe,bend,glow,shade,beam,cable} from './rig.js';
 import {hit,hold,energy,strike,smooth,filterLift} from './motion.js';
 
 const cyan=0x42edff,ice=0xb8ffff,blue=0x4f7aff,violet=0x9455ff,pink=0xff359c;
-const steel=surface(0x323454,.85,.84),graphite=surface(0x171732,.58,.52,3);
-const pearl=surface(0x769ec5,.81,.91),rubber=surface(0x080715,.09,.42,3);
+const steel=surface(0x3d3e47,.85,.84),graphite=surface(0x1c1c24,.58,.52,3);
+const pearl=surface(0x98a3b2,.83,.9),rubber=surface(0x080715,.09,.42,3);
 
-function dais(p,r,height,hex){
+function dais(rig,p,r,height,hex){
+  rig.tubes.push({node:p,y:height*.71,radius:r,hex});
   shade(p,0,0,0,r*2.84,r*2.84);
   drum(p,steel,0,height*.5,0,r,height,r*.973);
   hoop(p,luminous(hex,.78),0,height*.71,0,r,.034);
+  // A bent tube has two ends. They meet at the back of a black boot, with
+  // the lead running down, and clear clips hold the rest to the base.
+  const seam=.9+2.4*Math.sin(p.position.x*7.1+p.position.z*3.3),at=(a,l)=>[l*Math.sin(a),height*.71,l*Math.cos(a)];
+  for(const s of [-1,1])rod(p,rubber,at(seam+s*.026/r,r),at(seam+s*.115/r,r),.046);
+  rod(p,rubber,at(seam,r+.012),[r*1.01*Math.sin(seam),.02,r*1.01*Math.cos(seam)],.012);
+  for(let i=1;i<6;i++){
+    const a=seam+i*tau/6;
+    rod(p,pearl,at(a-.011/r,r+.006),at(a+.011/r,r+.006),.043);
+  }
   drum(p,graphite,0,height,0,r,.058);
   hoop(p,pearl,0,height+.03,0,r*.95,.029);
   for(let i=0;i<12;i++){
@@ -24,36 +34,174 @@ function dais(p,r,height,hex){
     ball(lug,steel,0,0,r*.069,.021);
   }
 }
+// A tower of box truss on a ballasted base. Two lamps are clamped to it, and
+// their leads run down one leg. A row of light tubes is clamped to the front,
+// each with metal caps and a short lead on to the next.
+const alloy=surface(0x9aa1b0,.86,.6),housing=surface(0x121219,.2,.5,3);
+function truss(p,h,hex,level,seed){
+  const a=.33,step=.74,count=Math.floor((h-.5)/step),top=.3+count*step;
+  const corners=[[-a,-a],[a,-a],[a,a],[-a,a]];
+  box(p,housing,0,.05,0,1.42,.1,1.42);
+  for(const [x,z] of corners){
+    box(p,housing,1.55*x,.2,1.55*z,.34,.2,.34);
+    rod(p,alloy,[x,.1,z],[x,top+.08,z],.044);
+    drum(p,alloy,x,.13,z,.085,.07);
+  }
+  for(let f=0;f<4;f++){
+    const [x,z]=corners[f],[u,w]=corners[(f+1)%4];
+    for(let k=0;k<count;k++){
+      const y=.3+k*step,flip=(k+f)%2;
+      rod(p,alloy,[flip?x:u,y,flip?z:w],[flip?u:x,y+step,flip?w:z],.019);
+      if(k%3===0)rod(p,alloy,[x,y,z],[u,y,w],.024);
+    }
+    rod(p,alloy,[x,top,z],[u,top,w],.03);
+  }
+  // Sections are pinned together, which leaves a pair of collars at a joint.
+  for(let k=3;k<count;k+=3)for(const [x,z] of corners)drum(p,steel,x,.3+k*step,z,.06,.13);
+  box(p,housing,0,top+.12,0,.86,.09,.86);
+  const pieces=Math.max(1,Math.round((top-.6)/1.62)),span=(top-.6)/pieces;
+  for(let k=0;k<pieces;k++){
+    const y=.42+(k+.5)*span,half=span/2-.075,z=a+.1,worn=Math.sin(k*5.3+seed*3.1);
+    // Gas glows evenly along the glass but fades before the electrodes, and
+    // no two tubes have run for the same number of hours.
+    const run=level*(1+.22*worn);
+    drum(p,luminous(hex,run),0,y,z,.031,2*half-.2);
+    for(const s of [-1,1]){
+      drum(p,luminous(hex,run*.38),0,y+s*(half-.07),z,.0305,.062);
+      drum(p,luminous(hex,run*.1),0,y+s*(half-.02),z,.0305,.04);
+      drum(p,pearl,0,y+s*(half+.022),z,.039,.05);
+      drum(p,rubber,0,y+s*(half+.052),z,.028,.024);
+      // Clamp on a cross bar.
+      const h=y+s*half*.56;
+      rod(p,alloy,[-a,h,a],[a,h,a],.017);
+      drum(p,rubber,0,h,z,.043,.055);
+      box(p,steel,0,h,a+.045,.05,.05,.09);
+    }
+    if(k)bend(group(p,0,y-span/2,z),rubber,[[0,.05,0],[.05,.045,.015],[.085,0,.025],[.05,-.045,.015],[0,-.05,0]],.009);
+  }
+  const lead=surface(0x07070c,.03,.4);
+  const wander=Array.from({length:9},(_,k)=>[-a-.052+.012*Math.sin(k*2.3+seed),.1+k*(top-.5)/8,-a+.028*Math.sin(k*1.7+seed*2)]);
+  bend(p,lead,wander,.021,40);
+  for(const [k,u] of [[0,.56],[1,.84]]){
+    const side=(k+seed)%2?1:-1,y=top*(u+.04*Math.sin(seed*2.1));
+    rod(p,alloy,[-a,y,a],[a,y,a],.026);
+    // Yoke, body, cooling fins and a dark lens, hung from a hook clamp.
+    const lamp=group(p,side*.2,y-.06,a+.05);
+    drum(lamp,housing,0,.055,-.02,.055,.09).rotation.x=pi/2;
+    rod(lamp,housing,[0,.02,0],[0,-.12,.1],.024);
+    box(lamp,housing,0,-.13,.12,.42,.035,.09);
+    for(const q of [-1,1])box(lamp,housing,q*.205,-.29,.12,.025,.33,.08);
+    const head=group(lamp,0,-.38,.12);head.rotation.set(.5+.25*Math.sin(seed+k*2),-side*.35+.3*Math.sin(seed*1.9+k),0,'YXZ');
+    const can=drum(head,housing,0,0,.02,.15,.38,.17);can.rotation.x=pi/2;
+    for(let j=0;j<5;j++)ring(head,rubber,0,0,-.15+.045*j,.152,.009);
+    ring(head,steel,0,0,.21,.165,.016);
+    // A few are working. The rest wait for their cue.
+    const on=(seed*2+k)%5===1;
+    ball(head,on?luminous(0xffe0b4,.9):surface(0x20233a,.3,.95),0,0,.2,.15,.15,.035);
+    if(on)glow(head,0xffcf9a,0,0,.26,1.5,.4);
+  }
+}
 function city(rig){
   const p=rig.root;
   drum(p,surface(0x090d1a,.79,.91,7),0,-.332,0,11.75,.62);
-  for(let j=0;j<5;j++)hoop(p,j%2?steel:luminous(blue,.53),0,0,0,6.72+j*1.19,.019);
+  for(let j=0;j<5;j++)hoop(p,j%2?steel:luminous(blue,j===2?.42:.2),0,0,0,6.72+j*1.19,.019);
+  // The deck rings are bent in sections. Clips hold them down, and a black
+  // coupling hides the electrodes where two sections meet.
+  for(const r of [6.72,9.1,11.48])for(let j=0;j<24;j++){
+    const a=(j+.5)*pi/12+r,joint=j%4===0;
+    const clip=group(p,r*Math.sin(a),0,r*Math.cos(a));clip.rotation.y=a;
+    box(clip,joint?rubber:steel,0,.008,0,joint?.21:.034,.046,joint?.062:.07);
+  }
   for(let i=-30;i<30;i++){
     const a=i*pi/30;
-    rod(p,steel,[0,-.018,0],[11.78*Math.sin(a),-.018,11.78*Math.cos(a)],.028);
+    // Flat rubber joints between the deck plates.
+    box(p,rubber,6.7*Math.sin(a),-.023,6.7*Math.cos(a),.017,.008,10.16).rotation.y=a;
+  }
+  // Power and signal runs, taped to the deck where they cross a path.
+  const lead=surface(0x07070c,.03,.4),tape=surface(0x15151d,.01,.15);
+  for(const run of [
+    [[-2.5,.5],[-3.3,1.7],[-5.2,2.3],[-7.4,.7],[-8.8,-.9]],[[-2.9,.35],[-2.35,-.8],[-1.86,-1.62]],
+    [[-6.2,3.5],[-5.1,2.9],[-3.9,3.4],[-3.1,4.6]],[[2.9,.3],[3.6,1.7],[5.4,1.9],[7.7,.4],[8.9,-1]],
+    [[6.4,3.6],[5.2,2.9],[4,3.2],[3.3,4.5]]
+  ])cable(p,lead,tape,run,.017,2);
+  // A steel railing with taut wires guards the edge of the roof, and the
+  // cases the show travels in are parked beside the stage.
+  const post=i=>{const a=pi+i*.118;return [11.55*Math.sin(a),11.55*Math.cos(a)];};
+  for(let i=-13;i<=13;i++){
+    const [x,z]=post(i);
+    rod(p,steel,[x,-.02,z],[x,1.12*2.4,z],.032);
+    drum(p,steel,x,0,z,.1,.03);
+    if(i<13){
+      const [u,w]=post(i+1);
+      rod(p,steel,[x,2.69,z],[u,2.69,w],.038);
+      for(const y of [.55,1.08,1.61,2.14])rod(p,pearl,[x,y,z],[u,y,w],.0065);
+    }
+  }
+  const skin=surface(0x1f2027,.03,.47,3),edge=surface(0xb2b5bb,.9,.66),dish=surface(0x85888f,.88,.7);
+  const gaffer=[0xb8b2a2,0xa8862a,0x9c3b34,0x3b6f8f];
+  for(const [x,z,turn,w,h,d,lift] of [[-10.15,2.5,.42,1.9,1.35,1.2,0],[-10.05,2.55,.55,1.25,.75,.95,1.62],[10.25,3.1,-.5,1.5,1.7,1.2,0],[9.9,.95,-.16,1.7,1.1,1.1,0]]){
+    const g=group(p,x,lift,z);g.rotation.y=turn;g.name='Flight case';
+    const base=lift?0:.24;
+    if(!lift)for(const s of [-1,1])for(const e of [-1,1]){
+      const wheel=drum(g,rubber,s*w*.38,.11,e*d*.36,.11,.07);wheel.rotation.z=pi/2;
+      box(g,edge,s*w*.38,.21,e*d*.36,.14,.05,.18);
+    }
+    box(g,skin,0,base+h/2,0,w,h,d);
+    for(const s of [-1,1])for(const e of [-1,1]){
+      box(g,edge,s*w/2,base+h/2,e*d/2,.05,h,.05);
+      box(g,edge,0,base+h/2+s*h/2,e*d/2,w,.05,.05);box(g,edge,s*w/2,base+h/2+e*h/2,0,.05,.05,d);
+      for(const t of [-1,1])ball(g,edge,s*w/2,base+h/2+e*h/2,t*d/2,.052);
+    }
+    for(const y of [.68,.72])box(g,edge,0,base+h*y,0,w+.012,.02,d+.012);
+    // Butterfly latches turn in a pressed dish across the joint of the lid.
+    // Spring handles sit in deeper dishes below them.
+    for(const s of [-.28,.28]){
+      const latch=group(g,s*w,base+h*.7,d/2);
+      box(latch,edge,0,0,.006,.19,.2,.01);box(latch,rubber,0,0,.0085,.15,.16,.01);box(latch,dish,0,0,.011,.13,.14,.009);
+      drum(latch,edge,0,0,.018,.034,.014).rotation.x=pi/2;
+      const wing=group(latch,0,0,.03);wing.rotation.z=.5*Math.sin(x*7+s*9);
+      for(const t of [-1,1])ball(wing,edge,t*.027,0,0,.026,.016,.006);
+      for(const t of [-1,1])for(const u of [-1,1])ball(latch,dish,t*.084,u*.089,.012,.007);
+    }
+    for(const s of h>1?[-.26,.26]:[0]){
+      const grip=group(g,s*w,base+h*.36,d/2);
+      box(grip,edge,0,0,.006,.3,.23,.01);box(grip,rubber,0,.004,.0085,.25,.17,.01);
+      for(const t of [-1,1])box(grip,dish,t*.098,.03,.022,.02,.034,.028);
+      rod(grip,rubber,[-.09,-.036,.031],[.09,-.036,.031],.018);
+      for(const t of [-1,1]){rod(grip,dish,[t*.098,.03,.026],[t*.098,-.036,.031],.008);for(const u of [-1,1])ball(grip,dish,t*.138,u*.101,.012,.008);}
+    }
+    // Strips of cloth tape, written on and torn off again show after show.
+    for(let k=0;k<3;k++){
+      const strip=group(g,w*(-.3+.29*k+.05*Math.sin(x*3+k)),base+h*(k===1?.53:.13+.03*k),d/2+.004);
+      strip.rotation.z=.06*Math.sin(x*5+k*3);
+      box(strip,surface(gaffer[(k+Math.round(Math.abs(x*2)))%4],.0,.16),0,0,0,.21+.07*Math.sin(z*4+k),.055,.002);
+    }
   }
   skyline(rig);
   // A suspended truss, with view through to the skyline.
   for(const r of [8.37,8.59,9.03,9.28]){
-    ring(p,r===8.59?luminous(violet):steel,0,.02,-8.1,r,r===8.59?.036:.109);
+    ring(p,r===8.59?luminous(violet,.38):steel,0,.02,-8.1,r,r===8.59?.036:.109);
   }
   for(let i=-25;i<=25;i++){
     const a=i*.061;
     const b=group(p,8.86*Math.sin(a),.02+8.86*Math.cos(a),-8.1);
     b.rotation.z=-a;
     box(b,pearl,0,0,0,.118,.79,.33);
-    box(b,luminous(i%4?blue:cyan),0,0,.17,.055,.55,.032);
+    // Only every fourth rung is a working light. The rest idle, and two
+    // have failed.
+    box(b,i===-9||i===14?rubber:luminous(i%4?blue:cyan,i%4?.24:.9),0,0,.17,.055,.55,.032);
   }
   for(const s of [-1,1]){
     for(let i=0;i<=3;i++){
       const g=group(p,s*(9.8+i*1.07),0,-5.54+i*3.4);
       const h=9.44-i*.83;
-      box(g,dark,0,h*.41,0,.67,h,1.04);
-      box(g,luminous(i%2?cyan:pink),-.27,h*.41,.531,.063,h,.066);
-      for(let j=0;j<6;j++)box(g,steel,0,1.59*j,0,.93,.203,1.29);
+      g.rotation.y=-s*(.12+.13*i);
+      truss(g,h*.91,i%2?cyan:pink,[.75,.5,.38,.3][i],i+(s>0?4:0));
       glow(g,i%2?cyan:violet,0,h*.48,.59,7,.34);
     }
-    glow(p,s<0?blue:pink,s*6,5,-10,19,.6);
+    // Haze hangs between the deck and the city. Any closer, and these flat
+    // sprites would cut a straight line across the pillars.
+    glow(p,s<0?blue:pink,s*8.2,5.4,-14.2,21,.62);
   }
 }
 
@@ -65,7 +213,7 @@ function oscillator(rig){
   const mount=group(rig.root,0,.54,-4.23);
   mount.scale.setScalar(.765);
   drum(mount.parent,steel,0,.26,-4.23,2.52,.55,2.44);
-  dais(mount,3.19,.57,violet);
+  dais(rig,mount,3.19,.57,violet);
   for(const s of [-1,1]){
     const brace=[[1.72*s,.53,0],[2.94*s,1.22,0],[3.59*s,3.39,0],[3.56*s,4.59,0]];
     bend(mount,steel,brace,.187);
@@ -227,7 +375,7 @@ function oscillator(rig){
 function towers(rig){
   for(const side of [-1,1]){
     const x=side*8.01;
-    const d=rig.desk(side<0?'Pad towers':'Chord towers',[x,2.17,-2.45],7.42,-side*.64,.31,
+    const d=rig.desk(side<0?'Pad towers':'Chord towers',[x,2.17,-2.45],7.42,-side*.36,.54,
       side<0?'pad':'chords');
     const p=group(rig.root,x,0,-2.61);
     p.rotation.y=-side*.69;
@@ -376,6 +524,7 @@ function sequencer(rig,p){
       cells.push({cap,tab});
     }
     const head=moving(group(g));
+    rod(head,pearl,[0,0,.22],[0,0,.403],.041);
     box(head,pearl,0,.376,.386,.033,.675,.02);
     ball(head,luminous(ice,.92),0,.676,.386,.062);
     wheels.push({cells,head,hub});
@@ -411,6 +560,8 @@ function resonators(rig){
     drum(q,dark,0,.334,0,.125,.668);
     drum(q,luminous(blue,.89),0,.211,0,.129,.083);
     box(q,steel,0,.68,0,.219,.099,1.2);
+    // The key travels on two guide pins.
+    for(const z of [-.39,.39])drum(q,pearl,0,(.72+h)/2,z,.034,h-.72);
     const key=moving(group(q,0,h,0));
     box(key,pearl,0,0,0,.223,.12,1.04);
     const bar=box(key,luminous(hex,.12),0,.062,0,.135,.028,.931);
@@ -472,7 +623,7 @@ function resonators(rig){
     bend(p,pearl,pts,.058,42);
   }
 
-  const finishes={glass:surface(0x75cdea,.44,.91),wood:surface(0xbc6a39,.07,.51,1),
+  const finishes={glass:surface(0x9fdcf0,.04,.95,14),wood:surface(0xbc6a39,.07,.51,1),
     rubber:surface(0x68479c,.03,.24,3),chime:silver,bell:pearl};
   let lastPatch='glass';
   rig.animate.push((t,e,still,source)=>{
@@ -558,10 +709,10 @@ function lowEnd(rig){
   const desk=rig.desk('Bass drivers',[0,1.55,.52],5.6,.16,.24,'kick impact');
   const hex=pink;
   const p=group(rig.root,0,0,.51);p.name=desk.name;
-  dais(p,1.36,.268,hex);
-  const q=group(p,0,1.56,0);
+  dais(rig,p,1.36,.268,hex);
+  const q=group(p,0,1.575,0);
   q.rotation.x=-.277;
-  q.scale.setScalar(1.18);
+  q.scale.setScalar(1.1);
   const body=drum(q,steel,0,0,-.211,1,.76);body.rotation.x=pi/2;
   for(const r of [.67,.8,.95])ring(q,r===.8?luminous(hex):pearl,0,0,.21,r,.039);
   ring(q,rubber,0,0,.25,.69,.092);
@@ -586,11 +737,13 @@ function lowEnd(rig){
     return [.316*Math.sin(a),.21*Math.cos(a)];
   }));
   cap.rotation.x=pi/2;
+  // Close the step between the cone and its raised dust cap.
+  rod(cone,fabric,[0,0,.19],[0,0,.3],.313);
   for(const s of [-1,1]){
-    const cheek=group(p,s*.687,.339,-.034);
+    const cheek=group(p,s*.687,.299,-.034);
     drum(cheek,steel,0,.159,0,.132,.332,.095);
     drum(cheek,pearl,0,.038,0,.144,.047);
-    rod(cheek,steel,[0,.241,0],[s*.147,.507,-.153],.094);
+    rod(cheek,steel,[0,.241,0],[s*.1,.59,-.153],.094);
     ring(cheek,pearl,0,.267,.087,.059,.009);
     ball(cheek,steel,0,.267,.082,.058,.058,.026);
   }
@@ -627,6 +780,8 @@ function lowEnd(rig){
   });
 }
 
+// Spun steel shells under coated heads, and cymbals of cast bronze.
+const shellMetal=surface(0xa9adb6,.93,.8),coated=surface(0xb5b1a6,0,.2,5),cymbalBronze=surface(0x9c7434,.95,.87,6);
 function kit(rig){
   for(const side of [-1,1]){
     const x=side*7.014,hex=side<0?pink:cyan;
@@ -636,13 +791,27 @@ function kit(rig){
     for(const [i,track] of desk.tracks.entries()){
       const q=group(p,(i-(desk.tracks.length-1)/2)*1.29,0,i%2?-.42:.41);
       const h=i%2?1.79:1.31;
-      dais(q,.639,.235,hex);
-      drum(q,steel,0,h/2,0,.14,h);
-      for(let j=0;j<3;j++)drum(q,luminous(hex,.72),0,.33+j*.17,0,.151,.066);
+      dais(rig,q,.639,.235,hex);
+      // A telescoping column: flange, outer tube, clamp and polished inner
+      // tube. One lamp sits between two collars, fed by a lead from below.
+      const joint=h*.57;
+      drum(q,steel,0,.262,0,.235,.03);
+      for(let j=0;j<6;j++)ball(q,silver,.195*Math.cos(j*pi/3),.281,.195*Math.sin(j*pi/3),.017,.011,.017);
+      drum(q,graphite,0,joint/2+.12,0,.128,joint-.24);
+      drum(q,pearl,0,(joint+h)/2,0,.093,h-joint);
+      drum(q,luminous(hex,.72),0,.42,0,.139,.045);
+      for(const y of [.382,.458])drum(q,pearl,0,y,0,.15,.03);
+      drum(q,rubber,0,joint,0,.15,.11);
+      for(const y of [-.043,.043])hoop(q,pearl,0,joint+y,0,.15,.008);
+      rod(q,silver,[.14,joint,.03],[.2,joint,.045],.018);
+      rod(q,steel,[.2,joint+.02,.045],[.215,joint-.13,.05],.015);
+      ball(q,rubber,.216,joint-.14,.05,.024);
+      bend(q,rubber,[[-.05,h-.16,.15],[-.09,h-.3,.23],[-.13,joint+.05,.22],[-.12,joint-.15,.17],[-.1,.36,.2],[-.13,.279,.31]],.013);
+      ball(q,steel,-.13,.274,.31,.032,.02,.032);
       const skin=moving(group(q,0,h,0));
       if(side<0){
-        drum(skin,pearl,0,-.03,0,.482,.62,.611);
-        drum(skin,graphite,0,.267,0,.606,.08);
+        drum(skin,shellMetal,0,-.03,0,.482,.62,.611);
+        drum(skin,coated,0,.267,0,.606,.08);
         for(let j=0;j<10;j++){
           const a=j*tau/10;
           const lug=group(skin,0,0,0);lug.rotation.y=a;
@@ -652,18 +821,19 @@ function kit(rig){
         }
         for(const h of [-.302,-.259,.16,.246])hoop(skin,steel,0,h,0,.551+.211*h,.015);
       }else{
-        for(const y of [.104,.297]){
-          const plate=lathe(skin,surface(0x9eacd4,.91,.73,6),0,y,0,[[.026,.114],[.084,.109],
+        // Only a hi-hat has a pair. The others hang alone from the post.
+        for(const y of track==='hat'?[.104,.297]:[.297]){
+          const plate=lathe(skin,cymbalBronze,0,y,0,[[.026,.114],[.084,.109],
             [.119,.087],[.162,.034],[.399,.011],[.601,0],[.61,-.015],[.583,-.021],[.151,.015],[.033,.075]]);
           if(y<.2)plate.rotation.x=pi;
-          for(const r of [.241,.343,.456,.526,.561])hoop(skin,steel,0,y+.036-r*.06,0,r,.004);
+          for(const r of [.241,.343,.456,.526,.561])hoop(skin,steel,0,y+(y<.2?-1:1)*(.036-r*.06),0,r,.004);
         }
-        drum(skin,steel,0,.235,0,.026,.482);
+        drum(skin,silver,0,.225,0,.034,.5);
         drum(skin,rubber,0,.425,0,.054,.037);
         drum(skin,silver,0,.453,0,.045,.022);
       }
-      const rim=hoop(skin,luminous(hex),0,.304,0,.603,.037);
-      const aura=glow(skin,hex,0,.448,.17,2.81,.36);
+      const rim=hoop(skin,luminous(hex),0,side<0?.304:.288,0,side<0?.603:.596,side<0?.024:.012);
+      const aura=glow(skin,hex,0,.448,.17,2.81,side<0?.36:.2);
       // Bring the arm up behind the rim. The cymbal striker lands
       // off-centre to clear the retaining nut and the raised bell.
       const mount=group(q,side>0?.29:0,h+.472,-.771);
@@ -674,7 +844,8 @@ function kit(rig){
       const hammer=moving(group(mount));
       rod(hammer,silver,[0,0,0],[0,0,.74],.027);
       for(let j=0;j<5;j++)rod(hammer,steel,[0,0,.113+j*.054],[0,0,.139+j*.054],.039);
-      ball(hammer,luminous(hex,1.37),0,0,.74,.114);
+      ball(hammer,luminous(hex,.8),0,0,.74,.114);
+      drum(hammer,steel,0,0,.632,.05,.05).rotation.x=pi/2;
       rig.animate.push(t=>{
         let v=0,attack=0,tuning=0;
         for(const n of desk.notes)if(n.track===track){
@@ -687,7 +858,7 @@ function kit(rig){
         skin.position.y=h-height*(skin.scale.y-1)-.056*v;
         skin.rotation.z=side*v*.097;
         hammer.rotation.x=-.91+(.91+Math.asin((.472-.114-height)/.74))*attack;
-        rim.light=.81+1.67*v;aura.light=.24+v*1.4;
+        rim.light=(side<0?.62:.5)+1.86*v;aura.light=.05+v*1.5;
       });
     }
   }
@@ -697,9 +868,10 @@ function lasers(rig){
   const d=rig.desk('Laser array',[0,4.58,-3.37],20,.06,.178,'rise wash');
   const heads=[];
   for(const side of [-1,1]){
-    const y=5.58;
+    // High enough to be seen over the racks in front.
+    const y=7.5;
     const p=group(rig.root,side*6.69,0,-6.9);
-    dais(p,.48,y-.18,blue);
+    dais(rig,p,.48,y-.18,blue);
     const hex=side<0?cyan:pink;
     const pivot=moving(group(p,0,y,0));
     pivot.name='Laser head';
@@ -742,7 +914,7 @@ function lasers(rig){
       const spread=.088+(still?0:.045*Math.sin(e*1.75)+.143*rise);
       pivot.rotation.z=side*(.204+sweep+(still?0:melody*.081));
       pivot.rotation.x=-.172+(still?0:.095*Math.sin(e*1.53+side));
-      mist.light=.13+.33*level;halo.light=.52+level;
+      mist.light=.25+.4*level;halo.light=.52+level;
       for(const {line,trail,arm,k} of rays){
         arm.rotation.z=k*spread;
         line.light=k?smooth((level-.31)/.56)*1.78:.97+1.51*level;

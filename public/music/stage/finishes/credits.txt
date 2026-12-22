@@ -10,3 +10,10 @@ Light, High Contrast Studio and Soft Box Warm and Cool.
 
 The ambient shading grids are computed from the Threshold stage models.
 The original source textures and environments remain outside this project.
+
+The wood figure comes from photographs by Jenelle van Heerden on Poly Haven:
+oak_veneer_01, walnut_veneer, romantic_veneer and rosewood_veneer1. The
+auditorium in the hall's reflections is music_hall_01 by Sergej Majboroda, also from Poly Haven.
+The city behind the rooftop is shanghai_bund by Greg Zaal, from Poly Haven,
+with the street lamps in front of it painted out.
+All six are CC0 (public domain): https://polyhaven.com/license

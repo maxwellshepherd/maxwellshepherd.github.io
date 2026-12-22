@@ -1,12 +1,28 @@
 import * as T from '../vendor/three.module.min.js';
 import {gold,brass,bronze,black,silver,ivory,walnut,oak,surface} from './materials.js';
-import {vec,part,pi,group,moving,box,drum,ball,rod,bend,carve,between,wire} from './rig.js';
+import {vec,part,pi,group,moving,box,drum,ball,rod,lathe,bend,carve,between,wire} from './rig.js';
 import {hold,hit,smooth,strength,clamp01} from './motion.js';
 import {stoppedString} from './fingering.js';
 
 const ebony=surface(0x171212,.04,.74,1),maple=surface(0xe6ad68,.04,.4,1);
+const neckwood=surface(0xa86a36,.03,.62,1.2),edging=surface(0x8c481f,.03,.82,1.2);
+// Fittings are chosen by the player, so they rarely match along a row.
+const boxwood=surface(0xa8672c,.04,.72,1),rosewood=surface(0x54261a,.04,.74,1);
 const inlay=surface(0x301514,.02,.38), hair=surface(0xffedc5,.06,.39);
-const varnish=[0xb44312,0x8b2e0f,0xa94813,0x8c360c,0xb4561c,0x8c2509].map(c=>surface(c,.025,.86,4));
+const varnish=[0x94501f,0x6e4316,0xb98147,0x7d451b,0x9c4522,0x543412,0xb0773a].map(c=>surface(c,.025,.86,4));
+// The scroll is cut from the same maple and varnished with the body. The
+// front reads lighter because its spruce shows through.
+const heads=[0x80441a,0x60390f,0x966431,0x6f3b17,0x833b1d,0x4b2d0f,0x8f5e2b].map(c=>surface(c,.03,.8,1.2));
+
+// Every section was fitted out by a different workshop.
+const steel=surface(0x24252b,.6,.66,3),nickel=surface(0xb9b6ac,.93,.8);
+const rigs={
+  'Violins':{rail:brass,joint:gold,limb:brass,thick:1},
+  'Violas':{rail:nickel,joint:silver,limb:nickel,thick:.94},
+  'Cellos':{rail:steel,joint:brass,limb:walnut,thick:1.35},
+  'Double basses':{rail:bronze,joint:steel,limb:steel,thick:1.25}
+};
+const sticks=[0x6f2a0c,0x3c1509,0x8f4a1e].map(c=>surface(c,.04,.71,1.4));
 
 // Longitudinal stations of the plates. Separate profiles for the viols
 // (sloping shoulders) and the violin family with projecting corners.
@@ -68,7 +84,7 @@ function arch(x,y){
   const height=Math.max(0,1-((y-.63)/.65)**2);
   const width=.292+.13*Math.exp(-((y-.24)**2)/.039)+.076*Math.exp(-((y-1)**2)/.031);
   const crown=Math.max(0,1-x*x/(width*width));
-  return .017+.059*height*height*crown*crown;
+  return .017+.04*height*height*crown*crown;
 }
 function archedPlate(edge,front){
   const outline=new T.Shape(edge);
@@ -79,7 +95,7 @@ function archedPlate(edge,front){
   const distance=(a,b)=>(pos[a*3]-pos[b*3])**2+(pos[a*3+1]-pos[b*3+1])**2;
   function split(a,b,c){
     const ab=distance(a,b),bc=distance(b,c),ca=distance(c,a);
-    if(Math.max(ab,bc,ca)<.046**2){index.push(a,b,c);return;}
+    if(Math.max(ab,bc,ca)<.025**2){index.push(a,b,c);return;}
     if(bc>ab&&bc>=ca)[a,b,c]=[b,c,a];
     else if(ca>ab)[a,b,c]=[c,a,b];
     const key=Math.min(a,b)*1000000+Math.max(a,b);
@@ -105,8 +121,10 @@ function archedPlate(edge,front){
   geo.setAttribute('normal',new T.Float32BufferAttribute(normal,3));
   return geo;
 }
-function bodyGeometry(bass){
-  const edge=bouts(bass),n=edge.length;
+// Every maker draws the outline differently. One number widens the lower
+// bout and narrows the upper, the other pinches or opens the waist.
+function bodyGeometry(bass,[bout,waist,turns,size]){
+  const edge=bouts(bass).map(p=>p.setX(p.x*(1+bout*.066*Math.cos(3.6*p.y-.4)-waist*.056*Math.exp(-(((p.y-.64)/.15)**2))))),n=edge.length;
   const at=(i,s,z)=>{
     const p=edge[i%n];
     return [p.x*s,(p.y-.64)*s+.64,z];
@@ -124,128 +142,230 @@ function bodyGeometry(bass){
     return new T.TubeGeometry(new T.CatmullRomCurve3(pts,true),244,r,6,true);
   }
   const trim=[.94,.96].map(s=>border(s,.0022));
-  return {plate:archedPlate(edge,true),back:archedPlate(edge,false),lip,ribs,trim,roll:border(.993,.005)};
+  return {plate:archedPlate(edge,true),back:archedPlate(edge,false),lip,ribs,trim,roll:border(.993,.005),head:volute(turns,size)};
 }
+// The front plate sits here. Its crown meets the feet of the bridge.
+const deck=.107;
 const bridgeY=.573, nutY=1.785, scaleLength=nutY-bridgeY;
-function path(lane,u){
+// How wide the neck is for the body it belongs to. A violin has a board of
+// 42 mm on a body of 356. That of a cello is slimmer still in proportion.
+const ribs={'Violins':.119,'Violas':.145,'Cellos':.195,'Double basses':.226};
+const slim={'Violins':.8,'Violas':.74,'Cellos':.6,'Double basses':.58};
+// The arch flattens with the width, which keeps every bow angle the same.
+function path(lane,u,k){
   const offset=lane-1.5;
-  return vec(offset*(.043-.018*u),bridgeY+scaleLength*u,
-    .249-.082*u-offset*offset*(.0078-.0042*u));
+  return vec(offset*(.043-.018*u)*k,bridgeY+scaleLength*u,
+    .249-.082*u-offset*offset*(.0078-.0042*u)*k);
 }
 // The ebony board narrows and curves toward the nut. A stopped
 // string rests one wire radius above this surface.
-const boardHeight=(v,a)=>.216-.053*v-a*a*(.028-.014*v);
-function deflection(lane,u){
+const boardHeight=(v,a,k)=>.216-.053*v-a*a*(.028-.014*v)*k;
+function deflection(lane,u,k){
   if(u>=1)return 0;
-  const target=path(lane,u),v=(target.y-.822)/.961;
-  const a=target.x/(.097-v*.045);
-  return Math.max(0,target.z-boardHeight(v,a)-(.0038-.00045*lane));
+  const target=path(lane,u,k),v=(target.y-.822)/.961;
+  const a=target.x/(.097-v*.045)/k;
+  return Math.max(0,target.z-boardHeight(v,a,k)-stringRadius(lane,k));
 }
 
+// A player's hand closes round the neck, so it is a shallow half round. It is
+// a few millimetres deeper than a real one, which keeps the pale wood in
+// sight beside the black board when seen from the front. It swells into the heel at the body and
+// again where the peg box begins.
+function neckGeometry(label){
+  const k=slim[label],depth=.074*k,foot=deck-ribs[label];
+  return patch(16,40,(u,s)=>{
+    const y=1.235+.56*s,v=(y-.822)/.961,under=.204-.028*k-(.053-.014*k)*v;
+    const heel=smooth(1-(y-1.262)/.09),chin=smooth((y-1.735)/.055);
+    const d=depth+(under-depth-foot)*heel+Math.max(0,under-depth-.044)*chin;
+    const w=(.097-v*.045)*k*.995,c=Math.cos(pi*u);
+    return [w*Math.sign(c)*Math.abs(c)**.62,y,under-d*Math.sin(pi*u)];
+  });
+}
 function bridge(g){
   const h=new T.Shape();
-  h.moveTo(-.086,.16);h.lineTo(-.084,.183);
-  h.bezierCurveTo(-.042,.18,-.085,.222,-.083,.224);
+  // Two splayed feet, slim ankles, wide hips and a deep cut at each waist,
+  // with a pierced heart in the middle.
+  h.moveTo(-.09,.156);h.quadraticCurveTo(-.074,.166,-.076,.177);
+  h.quadraticCurveTo(-.09,.182,-.088,.193);h.quadraticCurveTo(-.062,.19,-.058,.2);
+  h.quadraticCurveTo(-.06,.21,-.087,.208);h.lineTo(-.083,.224);
   h.quadraticCurveTo(0,.269,.083,.224);
-  h.bezierCurveTo(.085,.222,.042,.18,.084,.183);
-  h.lineTo(.086,.16);h.lineTo(.051,.16);
-  h.bezierCurveTo(.055,.207,-.055,.207,-.051,.16);h.closePath();
-  for(const x of [-.048,0,.048]){
-    const eye=new T.Path();
-    eye.absellipse(x,x===0?.22:.204,.012,.009,0,2*pi,true);
-    h.holes.push(eye);
-  }
-  const b=carve(g,maple,0,bridgeY+.009,0,h,.018,.002);
-  b.rotation.x=pi*.5;
-  for(const x of [-.071,.071])box(g,maple,x,bridgeY,.156,.048,.023,.014);
+  h.lineTo(.087,.208);h.quadraticCurveTo(.06,.21,.058,.2);
+  h.quadraticCurveTo(.062,.19,.088,.193);h.quadraticCurveTo(.09,.182,.076,.177);
+  h.quadraticCurveTo(.074,.166,.09,.156);h.lineTo(.044,.156);
+  h.quadraticCurveTo(.05,.176,.028,.181);h.quadraticCurveTo(0,.187,-.028,.181);
+  h.quadraticCurveTo(-.05,.176,-.044,.156);h.closePath();
+  const heart=new T.Path();
+  heart.moveTo(0,.198);heart.quadraticCurveTo(-.03,.214,-.018,.225);heart.quadraticCurveTo(-.006,.231,0,.219);
+  heart.quadraticCurveTo(.006,.231,.018,.225);heart.quadraticCurveTo(.03,.214,0,.198);
+  h.holes.push(heart);
+  const b=carve(g,maple,0,bridgeY+.009,0,h,.015,.002);
+  b.rotation.x=pi*.5;b.scale.x*=.88;
+  for(const x of [-.0625,.0625])box(g,maple,x,bridgeY,.156,.048,.023,.014);
 }
 
-function scroll(g,bass){
-  const peg=group(g,0,nutY,.106);
-  for(const sign of [-1,1]){
-    const x=.047*sign;
-    bend(peg,oak,[[x,0,.005],[x,.102,-.021],[x,.233,-.069],[x,.296,-.036]],.022);
-    const spiral=[];
-    for(let k=0;k<=50;k++){
-      const a=k*.199,r=.094-.00172*k;
-      spiral.push([x+.00034*k*sign,.325-r*Math.cos(a),-.022+r*Math.sin(a)]);
-    }
-    bend(peg,walnut,spiral,.021,60);
-    bend(peg,oak,spiral.map(([x,y,z])=>[x+.017*sign,y,z]),.006,60);
+// The volute is one solid carving. Each turn narrows towards the eye
+// while its walls step outwards, with two flutes cut along the back.
+function volute(count=2.3,size=1){
+  const turns=count*2*pi,section=[];
+  // Cross-section, across and outwards as shares of the width and radius:
+  // two shallow flutes either side of a low spine, then a narrow chamfer,
+  // hollowed cheeks and the flat inner wall.
+  for(let i=0;i<=28;i++){
+    const x=-.93+1.86*i/28;
+    section.push([x,1-.045*Math.sin(pi*Math.min(1,Math.abs(x)/.93))**2]);
   }
-  rod(peg,oak,[-.046,.322,-.02],[.046,.322,-.02],.067);
+  section.push([.985,.975],[1,.93],[.97,.84],[.95,.73],[.96,.62],[.9,.52],[0,.5],[-.9,.52],[-.96,.62],[-.95,.73],[-.97,.84],[-1,.93],[-.985,.975],[-.93,1]);
+  return patch(section.length-1,96,(u,v,i)=>{
+    const a=.5+v*turns,r=.093*size*Math.exp(-.225/count*v*turns);
+    const w=.036+.04*Math.min(1,v*1.25)**1.2;
+    const x=w*section[i][0],q=r*section[i][1];
+    return [x,.317-q*Math.cos(a),-.036-q*Math.sin(a)];
+  });
+}
+function scroll(g,bass,geo,headwood,fitting,k){
+  const peg=group(g,0,nutY,.106);peg.scale.x=.28+.62*k;
+  part(peg,geo,headwood,0,0,0);
+  rod(peg,headwood,[-.079,.317,-.036],[.079,.317,-.036],.017);
+  // An open box between two tapered cheeks holds the ends of the strings.
+  const cheek=new T.Shape(),floor=new T.Shape();
+  cheek.moveTo(.026,-.012);cheek.quadraticCurveTo(.012,.12,-.03,.246);
+  cheek.lineTo(-.1,.262);cheek.quadraticCurveTo(-.088,.11,-.064,-.012);cheek.closePath();
+  floor.moveTo(-.046,-.012);floor.quadraticCurveTo(-.07,.11,-.082,.262);
+  floor.lineTo(-.1,.262);floor.quadraticCurveTo(-.088,.11,-.064,-.012);floor.closePath();
+  // The cheeks close in towards the scroll, as the neck does.
+  for(const s of [-1,1]){
+    const side=group(peg,s*.0465,0,0);side.rotation.z=s*.062;
+    carve(side,headwood,.0095,0,0,cheek,.019,.004).rotation.y=-pi/2;
+  }
+  carve(peg,headwood,.036,0,0,floor,.072,.002).rotation.y=-pi/2;
+  // The box closes in solid wood where the neck of the scroll begins.
+  const throat=new T.Shape();
+  throat.moveTo(-.034,.236);throat.quadraticCurveTo(-.026,.262,-.024,.29);
+  throat.lineTo(-.088,.29);throat.lineTo(-.092,.236);throat.closePath();
+  carve(peg,headwood,.03,0,0,throat,.06,.004).rotation.y=-pi/2;
   for(let i=0;i<4;i++){
     const side=i%2?-1:1,y=.045+i*.056,z=-.024-i*.012;
     rod(peg,bass?gold:ebony,[-side*.083,y,z],[side*.117,y,z],.013);
-    ball(peg,ebony,side*.143,y,z,.035,.046,.018).rotation.x=i%2?.76:-.36;
+    ball(peg,bass?ebony:fitting,side*.143,y,z,.035,.04,.017).rotation.x=i%2?.76:-.36;
     ball(peg,bass?gold:maple,side*.18,y,z,.005,.009,.009);
     for(const x of [.071,.104]){
       rod(peg,bass?gold:ebony,[side*x,y,z],[side*(x+.008),y,z],bass?.029:.018);
     }
-    const a=path(i,1);
-    rod(g,silver,a.toArray(),[(i-1.5)*.016,nutY+y,.121+z],.0023);
+    const a=path(i,1,k);
+    rod(g,silver,a.toArray(),[(i-1.5)*.016*k,nutY+y,.121+z],.0023);
   }
 }
 
-function buildBody(g,shape,label,index){
-  const bass=label==='Double basses',cello=label==='Cellos';
-  const rib=bass?.226:cello?.195:label==='Violas'?.145:.119;
-  const finish=varnish[(index+(bass?3:cello?1:0))%varnish.length];
-  part(g,shape.ribs,walnut,0,0,.088-rib*.5,1,1,rib);
-  part(g,shape.plate,finish,0,0,.088).name='Soundboard';
-  part(g,shape.back,finish,0,0,.088-rib,1,1,-1);
-  part(g,shape.back,black,0,0,.062);
-  for(const side of [1,-1]){
-    const z=side===1?.088:.088-rib;
-    part(g,shape.lip,finish,0,0,z,1,1,side);
-    part(g,shape.roll,oak,0,0,z,1,1,side);
+// A chin rest is a dished kidney of hardwood. Its inner side is hollowed to
+// pass the tailpiece, and the far rim stands higher than the near one.
+const chinCup=new T.LatheGeometry([[0,-.008],[.5,-.0078],[.8,-.006],[.95,.002],[1,.014],[.985,.024],[.94,.027],
+  [.86,.021],[.6,.009],[.3,.004],[0,.003]].map(p=>new T.Vector2(...p)),64);
+{
+  const at=chinCup.attributes.position;
+  for(let i=0;i<at.count;i++){
+    const x=at.getX(i),z=at.getZ(i),r=Math.hypot(x,z),a=Math.atan2(z,x);
+    const near=k=>Math.atan2(Math.sin(a-k),Math.cos(a-k));
+    const out=1-.3*Math.exp(-((near(-.55)/.5)**2))+.07*Math.exp(-((near(2.4)/.7)**2));
+    at.setXYZ(i,x*out,at.getY(i)+.016*r*r*Math.cos(a-2.6),z*out);
   }
-  for(const trim of shape.trim)part(g,trim,inlay,0,0,.088);
+  chinCup.computeVertexNormals();
+}
+// Not everyone plays with a chin rest.
+const rested=(label,index)=>label[0]==='V'&&(index+label.length)%4!==1;
+function buildBody(g,shape,label,index){
+  const bass=label==='Double basses',cello=label==='Cellos',k=slim[label];
+  const rib=ribs[label];
+  const fitting=[ebony,boxwood,ebony,rosewood][(index*3+label.length)%4];
+  const coat=(index+(bass?3:cello?1:0))%varnish.length,finish=varnish[coat],headwood=heads[coat];
+  part(g,shape.ribs,{...finish,grain:4.2},0,0,deck-rib*.5,1,1,rib);
+  part(g,shape.plate,finish,0,0,deck).name='Soundboard';
+  part(g,shape.back,finish,0,0,deck-rib,1,1,-1);
+  part(g,shape.back,black,0,.029,deck-.022,.955,.955,1);
+  for(const side of [1,-1]){
+    const z=side===1?deck:deck-rib;
+    part(g,shape.lip,finish,0,0,z,1,1,side);
+    part(g,shape.roll,edging,0,0,z,1,1,side);
+  }
+  for(const trim of shape.trim)part(g,trim,inlay,0,0,deck);
 
   const top=patch(12,9,(u,v)=>{
     const a=(u-.5)*2;
-    return [a*(.097-v*.045),.822+.961*v,boardHeight(v,a)];
+    return [a*(.097-v*.045)*k,.822+.961*v,boardHeight(v,a,k)];
   });
   part(g,top,ebony,0,0,0);
   for(const side of [-1,1]){
-    const rail=patch(1,8,(u,v)=>[side*(.097-v*.045),.822+.961*v,.188-.039*v-.031*u]);
+    const rail=patch(1,8,(u,v)=>[side*(.097-v*.045)*k,.822+.961*v,.216-.028*k-(.053-.014*k)*v-.013*u]);
     part(g,rail,ebony,0,0,0);
   }
-  const neck=rod(g,oak,[0,1.192,.055],[0,1.827,.105],.081,.048);
-  neck.scale.z*=1.1;
-  ball(g,oak,0,1.255,.017,.085,.093,.086);
-  box(g,ebony,0,nutY,.155,.112,.017,.021);
-  scroll(g,bass);bridge(g);
+  part(g,shape.neck,neckwood,0,0,0).name='Neck';
+  box(g,ebony,0,nutY,.147,.112*k,.017,.037);
+  scroll(g,bass,shape.head,headwood,fitting,k);bridge(g);
   const h=new T.Shape();
   h.moveTo(-.044,.054);h.quadraticCurveTo(-.035,.216,-.085,.345);
   h.quadraticCurveTo(0,.371,.085,.345);h.quadraticCurveTo(.035,.216,.044,.054);h.closePath();
-  const tail=carve(g,ebony,0,0,.107,h,.021,.008);
-  tail.rotation.x=.158;
-  rod(g,ebony,[0,.082,.121],[0,-.012,.009],.013);
+  const tail=carve(g,fitting,0,0,.127,h,.021,.008);
+  tail.rotation.x=.1;
+  // The tail gut runs over a saddle at the edge and down to the end button.
+  box(g,ebony,0,.004,deck+.017,.085,.016,.014);
+  bend(g,ebony,[[0,.075,.14],[0,.02,.138],[0,-.006,.131],[0,-.014,.1],[0,-.016,.04]],.006,24);
   for(let i=0;i<4;i++){
     const x=(i-1.5)*.037;
     ball(g,silver,x,.316,.188,.009);
-    rod(g,silver,[x,.317,.187],path(i,0).toArray(),.0029);
+    rod(g,silver,[x,.317,.187],path(i,0,k).toArray(),.0029);
   }
-  if(!bass&&!cello){
-    const rest=group(g,-.187,.119,.151);
+  if(rested(label,index)){
+    const rest=group(g,-.187,.119,.15);
     rest.rotation.z=.53;
-    ball(rest,ebony,0,0,0,.183,.097,.035);
+    const cup=part(rest,chinCup,fitting,0,0,0);
+    cup.rotation.x=pi/2;cup.scale.set(.162,1.25,.084);
     for(const x of [-.041,.041]){
-      rod(rest,silver,[x,-.078,-.009],[x,-.113,-.177],.008);
+      rod(rest,silver,[x,-.078,-.009],[x,-.113,-.179],.008);
     }
-    drum(g,ebony,0,-.022,0,.018,.051);
-  }else{
+  }
+  if(!bass&&!cello)drum(g,fitting,0,-.022,.04,.018,.051);
+  else{
     drum(g,silver,0,-.057,0,.012,.121);
     drum(g,ebony,0,-.016,0,.035,.075);
   }
 }
 
-export const bowTravel=.34;
-function bow(g){
+// The body rests on two padded prongs and leans on a spine behind its back.
+// A padded fork keeps the neck from swinging. All of it stays behind the
+// strings, out of the way of the bow arm and the fingers.
+const tube=surface(0x1d1d20,.55,.5,3),foam=surface(0x131315,0,.09,3.2);
+function cradle(g,label,metal,index){
+  const k=slim[label],rib=ribs[label];
+  const back=deck-rib-.057,z=back-.03,r=.0135,fork=1.44,palm=.136-.085*k;
+  bend(g,tube,[[0,-.052,-.004],[0,-.06,z*.55],[0,-.03,z],[0,.12,z],[0,.7,z],[0,1.2,z+.01],[0,1.33,.5*z],[0,fork-.03,palm]],r,48);
+  for(const y of [.36,.95]){drum(g,black,0,y,z,.021,.05);}
+  // A pad on the spine takes the crown of the back.
+  box(g,foam,0,.63,z+.018,.07,.15,.02);
+  for(const s of [-1,1]){
+    // The arm sweeps up from the head of the post in the same metal, so the
+    // eye can follow the weight from the body down to the floor.
+    bend(g,metal,[[0,-.066,.02],[s*.09,-.068,.035],[s*.19,-.052,.05],[s*.25,-.022,.056],[s*.262,.012,.056]],r*1.05,30,r*.8);
+    ball(g,metal,s*.262,.004,.056,.019);
+    // The hook on the chin rest's side stops short, tucked in under the cup.
+    const top=s<0&&rested(label,index)?.104:.164;
+    bend(g,tube,[[s*.262,.02,z+.05],[s*.262,.021,.06],[s*.262,.026,top-.022],[s*.262,top<.12?.03:.058,top]],r*.82,24);
+    rod(g,foam,[s*.262,.0205,z+.05],[s*.262,.0215,Math.min(.128,top)],.0215);
+    if(top>.12)ball(g,foam,s*.262,.062,.166,.02,.024,.02);
+    else ball(g,foam,s*.262,.0215,top,.0215,.0215,.012);
+    bend(g,tube,[[0,fork-.03,palm],[s*.03,fork-.02,palm+.006],[s*(.02+.068*k),fork,palm+.035],[s*(.022+.068*k),fork+.004,.14]],r*.8,16);
+    rod(g,foam,[s*(.02+.068*k),fork,palm+.04],[s*(.022+.068*k),fork+.004,.146],.0145);
+  }
+  ball(g,black,0,fork-.03,palm-.002,.02);
+  // One cast clamp holds both arms, with a wing screw at the front.
+  drum(g,metal,0,-.066,.012,.034,.05);
+  rod(g,silver,[0,-.066,.04],[0,-.066,.066],.0075);
+  box(g,silver,0,-.066,.07,.036,.013,.006);
+}
+
+export const bowTravel=.34,bowLean=.09,bowRest=.24;
+function bow(g,index){
   const slide=moving(group(g));
   slide.name='Bow';
-  const stick=surface(0x6f2a0c,.04,.71,1);
+  const stick=sticks[index%3];
   bend(slide,stick,[[-.87,0,.081],[-.65,.017,.061],[.04,.029,.042],[.64,.017,.047],[.875,0,.078]],.012,30);
   box(slide,hair,0,0,.003,1.63,.037,.006);
   for(const y of [-.012,0,.012])rod(slide,hair,[-.814,y,.006],[.82,y,.006],.0026);
@@ -263,30 +383,49 @@ function bow(g){
 
 // A rack with four independently hinged finger pads. The rack shifts up
 // the neck for high positions. Its stop lands on the selected string.
-function carriage(g,type){
-  const side=group(g);
+// Repairs brought parts from other workshops, so finishes mix in a section.
+const fitted=(type,index)=>{
+  const own=rigs[type],other=[own,rigs['Violas'],rigs['Double basses'],own,rigs['Violins']][(index*2+type.length)%5];
+  return {...own,rail:other.rail,joint:other.joint,limb:own.limb===walnut?walnut:other.limb};
+};
+// Blackened steel, so that it disappears against the ebony board.
+const smoked=surface(0x1c1a1b,.72,.56),blued=surface(0x2b2a2e,.8,.66);
+function carriage(g,type,index){
+  const side=group(g),metal=smoked,joint=blued;
   const railZ=y=>.222-.034*(y-.805);
-  const railX=-.141;
-  const rail=rod(side,brass,[railX,.805,railZ(.805)],[railX,1.771,railZ(1.771)],.009);
+  const k=slim[type],railX=-.044-.097*k;
+  const rail=rod(side,metal,[railX,.805,railZ(.805)],[railX,1.771,railZ(1.771)],.009);
   rail.name='Finger rail';
   for(const y of [.837,1.753]){
     const v=(y-.822)/.961;
-    const x=-.097+v*.045;
-    bend(side,brass,[[x,y,.174-.039*v],[x-.021,y,.178-.031*v],[railX,y,railZ(y)]],.006);
-    drum(side,bronze,railX,y,railZ(y),.014,.024);
+    const x=(-.097+v*.045)*k;
+    bend(side,metal,[[x,y,.174-.039*v],[x-.021,y,.178-.031*v],[railX,y,railZ(y)]],.006);
+    drum(side,joint,railX,y,railZ(y),.014,.024);
+    // A felt-lined clamp grips the edge of the neck with two slotted screws.
+    box(side,black,x-.002,y,.166-.039*v,.012,.062,.04);
+    box(side,metal,x-.009,y,.166-.039*v,.007,.058,.036);
+    for(const s of [-1,1]){
+      const screw=rod(side,joint,[x-.012,y+s*.02,.166-.039*v],[x-.018,y+s*.02,.166-.039*v],.0075);
+      box(side,black,x-.0184,y+s*.02,.166-.039*v,.001,.0022,.012).rotation.x=s*.7;
+    }
   }
-  ball(side,gold,railX,.805,railZ(.805),.012);
-  ball(side,gold,railX,1.771,railZ(1.771),.012);
+  ball(side,joint,railX,.805,railZ(.805),.012);
+  ball(side,joint,railX,1.771,railZ(1.771),.012);
   const fingers=[];
   for(let i=0;i<4;i++){
     const pivot=moving(group(g));
     pivot.name='Finger carriage';
-    ball(pivot,bronze,0,0,0,.016);
-    const arm=moving(rod(g,brass,[0,0,0],[0,0,.1],.009));
-    const knuckle=moving(ball(g,gold,0,0,0,.015));
-    const tip=moving(ball(g,ebony,0,0,0,.018,.017,.014));
-    const link=moving(rod(g,silver,[0,0,0],[0,0,.1],.008));
-    const pin=moving(rod(g,silver,[0,0,0],[0,0,.1],.006));
+    ball(pivot,joint,0,0,0,.016);
+    // A split sleeve slides on the rail and locks with a thumbscrew.
+    drum(pivot,metal,0,0,0,.0135,.036);
+    for(const s of [-1,1])drum(pivot,joint,0,s*.016,0,.0155,.005);
+    rod(pivot,metal,[0,0,0],[-.028,0,0],.0045);
+    rod(pivot,joint,[-.025,0,0],[-.031,0,0],.0095);
+    const arm=moving(rod(g,metal,[0,0,0],[0,0,.1],.006));
+    const knuckle=moving(ball(g,joint,0,0,0,.0105));
+    const tip=moving(ball(g,ebony,0,0,0,.018*k,.017,.014));tip.name='Fingertip';
+    const link=moving(rod(g,joint,[0,0,0],[0,0,.1],.0055));
+    const pin=moving(rod(g,joint,[0,0,0],[0,0,.1],.0045));
     fingers.push({pivot,arm,tip,link,knuckle,pin,elbow:vec()});
   }
   const spacing=type==='Double basses'?[1,2,2.5,3]:type==='Cellos'?[1,2,3,4]:[2,4,5,7];
@@ -297,10 +436,15 @@ function carriage(g,type){
       const force=(f.finger===i+1?press*(1-mix):0)+(next.finger===i+1?mix:0);
       const u=2**(-step/12);
       const lane=f.lane*(1-mix)+next.lane*mix;
-      const target=path(lane,u);
+      const target=path(lane,u,k);
       pivot.position.set(railX,target.y,railZ(target.y));
-      tip.position.copy(target);tip.position.z+=.068-(.052+deflection(lane,u))*force;
-      knuckle.position.set(-.099,target.y,Math.max(.225,tip.position.z+.048));
+      // An idle finger waits folded beside the neck. It reaches out over its
+      // string first and only then comes down.
+      const reach=smooth(force/.55),down=smooth((force-.3)/.7);
+      tip.position.copy(target);tip.position.z+=.068-(.052+deflection(lane,u,k))*down;
+      const folded=railX+.04;
+      tip.position.x=folded+(target.x-folded)*reach;
+      knuckle.position.set(railX+.034,target.y,Math.max(.225,tip.position.z+.048));
       between(arm,pivot.position,knuckle.position);
       // Keep the crosspiece above the other strings. Only the narrow
       // vertical pin and its ebony pad descend to the stopped string.
@@ -356,18 +500,47 @@ function bowing(index){
   };
 }
 
-export function fiddle(g,label,shape,index){
-  buildBody(g,shape,label,index);
+// Violin and viola strings are less than half as thick as those of a cello,
+// and each string is thinner than the one below it.
+const stringRadius=(lane,k)=>(.0038-.0007*lane)*(k>.7?.38:.85);
+export function fiddle(g,label,shape,index,metal=steel){
+  // At rest every player holds the bow a little differently.
+  const lean=Math.sin(index*2.4+label.length),reach=Math.sin(index*4.1+label.length*.7);
+  buildBody(g,shape,label,index);cradle(g,label,metal,index);
+  const k=slim[label];
   const strings=Array.from({length:4},(_,lane)=>
-    wire(g,lane===0?maple:silver,path(lane,0),path(lane,1),.0038-.00045*lane));
-  const slide=bow(g),fingers=carriage(g,label),sweep=bowing(index);
-  slide.scale.x=label==='Double basses'?.77:label==='Cellos'?.84:.87;
+    wire(g,lane===0?maple:silver,path(lane,0,k),path(lane,1,k),stringRadius(lane,k)));
+  const slide=bow(g,index),{limb,joint:pivotMetal,thick}=fitted(label,index),fingers=carriage(g,label,index),sweep=bowing(index);
+  slide.scale.x=label==='Double basses'?.6:label==='Cellos'?.72:.87;
+  // A jointed arm carries the frog. Its shoulder is clamped to the peg
+  // below the body, and the elbow stays tucked behind it, clear of the next player.
+  const shoulder=vec(-.31,-.035,-.035),reachArm=.54,frog=vec(),elbow=vec(),out=vec(),line=vec();
+  rod(g,limb===walnut?steel:limb,[0,-.028,-.01],shoulder.toArray(),.016);
+  // The driving gears run in a cast housing, closed by a ring of screws.
+  drum(g,steel,...shoulder.toArray(),.041,.05);
+  for(const s of [-1,1]){
+    drum(g,pivotMetal,shoulder.x,shoulder.y+s*.027,shoulder.z,.034,.006);
+    for(let k=0;k<6;k++)ball(g,silver,shoulder.x+.026*Math.sin(k*pi/3),shoulder.y+s*.031,shoulder.z+.026*Math.cos(k*pi/3),.0042);
+  }
+  const upper=moving(rod(g,limb,[0,0,0],[0,0,.1],.0135*thick)),fore=moving(rod(g,limb,[0,0,0],[0,0,.1],.0105*thick));
+  const joint=moving(ball(g,pivotMetal,0,0,0,.026)),grip=moving(ball(g,pivotMetal,0,0,0,.021));
+  const carry=()=>{
+    slide.updateMatrix();
+    frog.set(-.8,-.004,.082).applyMatrix4(slide.matrix);
+    line.subVectors(frog,shoulder);
+    const span=Math.min(2*reachArm-.002,line.length());
+    line.normalize();
+    out.set(.1,-.35,-1);out.addScaledVector(line,-out.dot(line)).normalize();
+    elbow.lerpVectors(shoulder,frog,.5).addScaledVector(out,Math.sqrt(reachArm**2-span*span/4));
+    joint.position.copy(elbow);grip.position.copy(frog);
+    between(upper,shoulder,elbow);between(fore,elbow,frog);
+  };
   const pick=moving(group(g));
   ball(pick,ivory,0,0,0,.013,.022,.024);
   const pickLink=moving(rod(g,gold,[0,0,0],[0,0,.1],.008));
   const base=vec(.174,.803,.154);
   ball(g,brass,...base.toArray(),.027);
-  const rest={lane:1,finger:0,shift:0,steps:0,length:1};
+  const rest={lane:(index*3+label.length)%4,finger:0,shift:0,steps:0,length:1};
   return (note,t,upcoming)=>{
     const f=note&&stoppedString(label,note.pitch)||rest;
     const next=upcoming&&stoppedString(label,upcoming.pitch)||rest;
@@ -390,7 +563,7 @@ export function fiddle(g,label,shape,index){
       const stopping=lane===next.lane&&next.finger&&approach>.5;
       const length=stopping?next.length:active?f.length:1;
       const push=stopping?approach:press*(1-approach);
-      string.press=deflection(lane,length)*push/string.scale.y;
+      string.press=deflection(lane,length,k)*push/string.scale.y;
       const amplitude=active?(pizz?tug*hit(note,t,4.6):.007*force*press):0;
       const slow=note?59+(note.pitch-36)*.92:0;
       if(prepare&&lane===next.lane)string.wave.set(next.length,.028*upcoming.dyn*approach,-1,.38);
@@ -398,32 +571,46 @@ export function fiddle(g,label,shape,index){
     }
     // Rotate the hair into the tangent plane of the arched bridge before
     // translating along that plane. The frog and tip stay on the same line.
-    const pt=path(lane,contact);
+    const pt=path(lane,contact,k);
     const length=f.length*(1-blend)+next.length*blend;
-    pt.z-=deflection(lane,length)*contact/length;
+    pt.z-=deflection(lane,length,k)*contact/length;
     const slope=-2*(lane-1.5)*(.0078-.0042*contact)/(.043-.018*contact);
     const angle=Math.atan(slope);
     const {offset:move,hop}=sweep(note,upcoming,t,approach);
     const pressure=(pizz?0:press)*(1-approach)+(prepare?0:approach);
     const lift=(pizz?press*(1-approach):0)+(prepare?approach:0);
+    const idle=(1-press)*(1-approach);
     slide.rotation.y=-angle;
-    slide.position.set(pt.x+move*Math.cos(angle),pt.y,
+    slide.rotation.z=bowLean*lean*idle;
+    const along=Math.max(-bowTravel,Math.min(bowTravel,move+bowRest*reach*idle));
+    slide.position.set(pt.x+along*Math.cos(angle),pt.y,
       pt.z+move*Math.sin(angle)+.003+.072*(1-pressure)+.097*lift
       +hop*pressure);
+    carry();
     pick.position.set(.128,.8,.188);
     if(pizz){
-      const point=path(f.lane,f.length*.38);
+      const point=path(f.lane,f.length*.38,k);
       point.x+=tug+(.115-tug)*smooth(a/.063)-.012;
-      point.z+=.012+.041*smooth(a/.078)-deflection(f.lane,f.length)*.38;
+      point.z+=.012+.041*smooth(a/.078)-deflection(f.lane,f.length,k)*.38;
       pick.position.lerp(point,1-smooth((a-.07)/.16));
     }
     if(prepare){
-      const point=path(next.lane,next.length*.38);
+      const point=path(next.lane,next.length*.38,k);
       point.x+=.028*upcoming.dyn*approach-.012;
-      point.z+=.012-deflection(next.lane,next.length)*.38*approach;
+      point.z+=.012-deflection(next.lane,next.length,k)*.38*approach;
       pick.position.lerp(point,smooth(approach*2));
     }
     between(pickLink,base,pick.position);
   };
 }
-export function plates(label){return bodyGeometry(label==='Double basses');}
+export function plates(label){
+  // Lower bout, waist, turns of the scroll and its size, for each maker.
+  const makers={
+    'Violins':[[-.35,.2,2.3,1],[.9,-.8,2.6,.93],[.1,1,2.05,1.05],[.5,-1,2.45,.97],[1.15,.5,2.2,1.03]],
+    'Violas':[[1.1,.6,2.45,.96],[-.3,-.6,2.1,1.04],[.3,.1,2.7,1],[.7,.9,2.35,.98]],
+    'Cellos':[[-.8,.9,2.2,1.05],[1,0,2.5,.95],[.2,-1,2.35,1]],
+    'Double basses':[[-1,0,2.2,1],[1,.5,2.5,.95]]
+  }[label];
+  const neck=neckGeometry(label);
+  return makers.map(maker=>({...bodyGeometry(label==='Double basses',maker),neck}));
+}

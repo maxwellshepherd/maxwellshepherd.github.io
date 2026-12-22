@@ -5,7 +5,8 @@ import {hit,hold,energy,strike,smooth,loudest,filterLift} from './motion.js';
 
 const mint=0x50ffcd,orange=0xff9353,blue=0x479dff,pink=0xff449d,ice=0xadeeff,purple=0xa074ff;
 const shell=surface(0x28263c,.77,.69),edge=surface(0x89acc6,.84,.77);
-const enamel=surface(0xf1ede6,.08,.54),belt=surface(0x21131c,.31,.5);
+// Moulded plastic, dark enough that the lights around it show in its gloss.
+const enamel=surface(0xa19e98,.0,.965),belt=surface(0x21131c,.31,.5);
 const blackNote=n=>[1,3,6,8,10].includes(n%12);
 
 // A bank of independent moving parts with one slot per sounding pitch.
@@ -31,6 +32,9 @@ function stand(g,h,w,color){
     drum(g,shell,x,(h+floor)/2,0,.067,h-floor);
     for(const y of [floor+.12,h-.116])drum(g,edge,x,y,0,.084,.067);
     drum(g,dark,x,floor+.07,0,.183,.139,.126);
+    // A long foot stops the instrument tipping forwards or back.
+    box(g,shell,x,floor+.041,0,.13,.079,.86);
+    for(const z of [-.38,.38])box(g,edge,x,floor+.083,z,.09,.012,.06);
   }
   box(g,shell,0,h,0,w,.167,.633);
   box(g,luminous(color,.53),0,h,.323,w-.12,.021,.018);
@@ -208,8 +212,14 @@ function bells(rig,descant){
   const g=group(rig.root,x,0,-3.39);g.rotation.y=descant?-.31:.31;
   for(const s of [-1,1]){
     rod(g,edge,[s*1.38,0,0],[s*1.38,6.29,0],.046);
-    rod(g,shell,[s*1.38,6.28,0],[s*.92,6.28,-2.27],.059);
+    // Stay the frame against the lighting truss behind it.
+    const outside=s===Math.sign(x),high=outside?6.51:7.38;
+    const truss=vec(Math.sign(x)*Math.sqrt(8.7**2-high**2),high,-8.1).sub(g.position)
+      .applyAxisAngle(vec(0,1,0),-g.rotation.y);
+    rod(g,shell,[s*1.38,6.28,0],truss.toArray(),.043);
+    rod(g,edge,[s*1.38,6.29,0],[s*1.38,6.29,.24],.024);
   }
+  rod(g,edge,[-1.41,6.29,.24],[1.41,6.29,.24],.024);
   for(const y of [6.243,6.36])rod(g,edge,[-1.427,y,0],[1.427,y,0],.039);
   rod(g,luminous(hex,.51),[-1.39,6.302,0],[1.39,6.302,0],.016);
   const voices=[];
@@ -271,12 +281,14 @@ function halo(rig){
 function keyboard(rig){
   const d=rig.desk('Bass synth',[-2.79,1.54,.852],3.5,.424,.64,'bass');
   const p=group(rig.root,-2.79,0,.733);p.rotation.y=.312;p.name=d.name;
-  stand(p,1.212,2.368,blue);
+  stand(p,1.07,2.368,blue);
+  box(p,shell,0,1.2,-.24,2.2,.2,.1);
   const panel=group(p,0,1.33,0);panel.rotation.x=.243;
   box(panel,shell,0,0,0,2.356,.182,1.126);
+  box(panel,shell,0,.195,-.5,2.28,.21,.1);
   const rack=group(panel,0,.308,-.278);rack.rotation.x=.374;
   box(rack,surface(0x141524,.46,.52,10),0,0,0,2.361,.267,.601);
-  const {raised,profile}=keytops();
+  const {raised,profile}=keytops(true);
   for(const x of [-1.141,1.141]){
     box(panel,shell,x,.106,.253,.081,.114,.613);
     for(const z of [-.25,.25]){
@@ -285,13 +297,21 @@ function keyboard(rig){
       box(rack,black,x*.954,.148,z,.024,.002,.004).rotation.y=x+z;
     }
   }
-  for(const x of [-1.161,1.161])box(rack,edge,x,.026,0,.066,.334,.648);
+  // Oiled wooden cheeks, screwed on from the side.
+  const cheek=surface(0x5a3420,.04,.5,1);
+  for(const x of [-1.161,1.161]){
+    box(rack,cheek,x,.026,0,.066,.334,.648);
+    for(const z of [-.22,.22])drum(rack,edge,x+Math.sign(x)*.034,.03,z,.017,.006).rotation.z=pi/2;
+  }
   const keys=[],sliders=[];
   let left=-1.096;
   for(let pitch=24;pitch<=53;pitch++){
     const sharp=blackNote(pitch),x=left+(sharp?0:.061);
     const pivot=moving(group(panel,x,.16,.053));
     pivot.scale.set(2.055,1.65,1.191);
+    // Cheap springs never hold a keyboard quite level.
+    const odd=k=>Math.sin(pitch*k)*43758.5453%1;
+    pivot.position.y+=.0062*odd(12.99);pivot.rotation.z=.017*odd(7.31);pivot.rotation.y=.0036*odd(3.77);
     let key;
     if(sharp){
       key=part(pivot,raised,black,.013,0,0);
@@ -312,8 +332,9 @@ function keyboard(rig){
     const x=-.373+.124*j;
     box(rack,black,x,.14,0,.03,.015,.386);
     const slider=moving(group(rack,x,.171,0));
-    box(slider,edge,0,0,0,.091,.047,.071);
-    box(slider,luminous(mint),0,.027,0,.063,.009,.018);
+    box(slider,black,0,-.004,0,.086,.04,.074);
+    box(slider,shell,0,.02,0,.078,.018,.05);
+    box(slider,luminous(mint,.45),0,.028,0,.07,.006,.011);
     sliders.push(slider);
   }
   for(const s of [-1,1])for(let j=0;j<3;j++)for(let k=0;k<2;k++){
@@ -330,13 +351,24 @@ function keyboard(rig){
   }
   for(let j=0;j<3;j++){
     const x=-1.017+j*.169;
-    for(const u of [x,x+1.696]){
-      drum(rack,edge,u,.145,-.256,.031,.021);
-      drum(rack,black,u,.171,-.256,.025,.051);
-      hoop(rack,luminous(j===1?orange:mint,.39),u,.185,-.256,.024,.004);
+    // The leads cross over, and hang down behind the panel by whatever
+    // length each has to spare.
+    const X=x+1.696+[.169,-.169,0][j],hue=luminous(j===1?orange:mint,.39);
+    const lead=surface([0x16161a,0x6d1620,0x1d2a55][j],.02,.42);
+    for(const [u,lean] of [[x,.07-.05*j],[X,-.04-.05*j]]){
+      drum(rack,edge,u,.139,-.256,.031,.012);ring(rack,black,u,.146,-.256,.024,.005).rotation.x=pi/2;
+      const plug=group(rack,u,.146,-.256);plug.rotation.set(-.1,0,-lean);
+      drum(plug,edge,0,.012,0,.0135,.03);
+      drum(plug,black,0,.058,0,.0235,.066);
+      for(const y of [.036,.044,.052])hoop(plug,shell,0,y,0,.0235,.0022);
+      hoop(plug,hue,0,.078,0,.0235,.0035);
+      drum(plug,lead,0,.108,0,.0135,.036,.0205);
+      for(const y of [.101,.11,.119])hoop(plug,black,0,y,0,.0165,.0022);
     }
-    bend(rack,j%2?edge:shell,[[x,.181,-.256],[x,.252,-.334],
-      [x+.292,.32,-.553+j*.054],[x+1.423,.29,-.541+j*.054],[x+1.696,.181,-.256]],.012,40);
+    bend(rack,lead,[[x+.007,.26,-.268],[x+.012-.01*j,.33,-.295],
+      [x+[.07,.02,.1][j],[.345,.37,.3][j],-.375],[x+[.3,.2,.36][j],[.13,.23,.02][j],-.45-.03*j],
+      [x+.82,[-.08,.05,-.13][j],-.47-.035*j],[X-[.3,.42,.22][j],[.1,.16,.07][j],-.46-.02*j],
+      [X-[.05,.09,.02][j],[.34,.32,.35][j],-.375],[X-.012,.325,-.295],[X-.006,.26,-.268]],.0125,64);
   }
   pitched(rig,d,24,keys);
   rig.animate.push((t,e,still,source)=>{
@@ -344,7 +376,9 @@ function keyboard(rig){
     const bins=still?null:source?.engine?.spectrum?.('bass');
     sliders.forEach((s,i)=>{
       const u=bins?Math.max(bins[2*i+1],bins[2*i+2])/255:v;
-      s.position.z=.122-.249*u*u;
+      // Each fader rests where the last player left it.
+      const rest=.122-.1*(.5+.5*Math.sin(i*2.4+.7));
+      s.position.z=rest-(rest+.127)*u*u;
     });
   });
 }

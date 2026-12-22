@@ -1,7 +1,10 @@
 import {clamp} from './rig.js';
 import {profiles} from '../synth-palette.js';
 
-const hero={name:'Full stage',width:23.5,position:[0,2.64,0],angle:0,elevation:.29};
+const hero={name:'Full stage',width:23.5,position:[0,3.3,0],angle:0,elevation:.035};
+// Stand just in front of the stage with a wide lens, eyes a little above the
+// floor. Seen from higher up or further back, it looks like a model on a table.
+const lenses={wide:56,close:31};
 const picked=n=>n.track==='pluck'&&(n.patch==='wire'||n.patch==='mute');
 const priority=new Set(['lead','chop','pluck','piano_mel','harp','vln_solo','vc_solo']);
 const layers=new Set(['reverse','harmony','descant','double','halo','bass','reese','pulse','bloom']);
@@ -9,22 +12,22 @@ const fills=new Set(['timp_roll','cym_roll','rise','spark','glock','marimba','cr
 
 // Close lenses are placed relative to the front player of each desk.
 // These are separate from the section angles exposed in the camera menu.
-const details={
-  'Violins':[-3.18,1.76,3.25,2.21,.46,.22],
-  'Violas':[-4.11,2.45,-.826,2.67,.56,.33],
-  'Cellos':[3.35,1.54,3.29,2.87,-.46,.24],
-  'Double basses':[3.61,2.35,-1.34,3.94,-.39,.16],
-  'Clarinets':[-.37,2.49,-1.55,2.12,.48,.27],
+export const details={
+  'Violins':[-3.72,2.05,2.64,1.8,.2,.2],
+  'Violas':[-4.49,2.74,-.8,2.3,.5,.26],
+  'Cellos':[3.5,1.72,3.25,3.4,-.44,.22],
+  'Double basses':[3.7,2.75,-1.8,4.9,-.2,.41],
+  'Clarinets':[-.37,2.49,-1.55,2.12,.36,.32],
   'Oboe':[.647,2.46,-1.409,1.64,.33,.29],
   'Flutes':[-1.595,2.73,-1.403,2.15,.68,.4],
-  'Bassoons':[1.67,2.46,-1.397,2.57,-.25,.22],
+  'Bassoons':[1.67,2.46,-1.397,2.57,-.25,.1],
   'Horns':[-4.99,3.43,-3.77,2.36,-.31,.31],
-  'Trumpets':[.675,3.404,-3.96,1.91,.064,.46],
-  'Trombones':[1.562,3.46,-3.644,2.84,.59,.37],
-  'Tuba':[4.75,3.55,-3.76,2.96,.48,.27],
+  'Trumpets':[.675,3.404,-3.96,1.91,0,.32],
+  'Trombones':[1.562,3.46,-3.644,2.84,.15,.47],
+  'Tuba':[4.75,3.55,-3.76,2.96,.08,.3],
   'Pipe organ':[0,3.183,-5.39,4.04,-.178,.64],
-  'Timpani':[7.59,1.49,1.712,3.96,-.59,.54],
-  'Grand piano':[-.47,1.342,4.55,3.41,-.713,.556],
+  'Timpani':[6.9,1.6,2.2,4.3,-.3,.55],
+  'Grand piano':[-.47,1.74,4.55,3.41,-.713,.34],
   'Concert harp':[-7.64,2.63,1.47,3.46,.94,.179],
   'Orbital lead':[0,4.06,-4.04,5.26,-.17,.21],
   'Bass synth':[-2.75,1.56,.84,2.53,-.165,.79],
@@ -79,7 +82,7 @@ function detailPose(shot,source,t,visits){
       if(shot.name==='Concert harp'){
         const u=(pitch-36)/60,dx=-1.012+2.129*u;
         x=-7.78+Math.cos(.49)*dx;z=1.42-Math.sin(.49)*dx;
-        y=1.67+2.02*u;width=clamp(1.63+.055*(hi-lo),2.17,4.35);
+        y=1.64+1.92*u;width=clamp(1.63+.055*(hi-lo),2.17,4.35);
       }else if(shot.name==='Crystal keys'){
         const a=(pitch-68)*.046;
         x=5.64*Math.sin(a);z=-.67+5.64*Math.cos(a);
@@ -228,6 +231,7 @@ export class Director {
   }
   pose(source,reduced,time=source?.now){
     if(this.manual)return this.manual;
+    const fov=this.shot===hero?lenses.wide:lenses.close;
     const auto=this.mode==='auto'&&!reduced;
     if(auto&&source)this.cut(source);
     const close=auto&&this.close;
@@ -240,20 +244,20 @@ export class Director {
     let azimuth=angle, tilt=elevation;
     if(auto&&wide&&this.index){
       azimuth=[.17,-.21,-.27,.21][Math.floor(this.index/4)%4];
-      tilt=[.54,.24,.79,.36][Math.floor(this.index/4)%4];
+      tilt=[.4,.15,.6,.26][Math.floor(this.index/4)%4];
     }
     if(!wide&&auto)azimuth-=dir*.16;
     // Maintain headroom on ultrawide displays and avoid pushing the
     // camera through the opposite wall in portrait orientation.
     const aspect=this.camera.aspect;
-    const target=wide?(electronic?23.96:23.6):width*(this.insert&&!close?.86:1);
+    const target=wide?(electronic?27.4:28):width*(this.insert&&!close?.86:1);
     const framing=wide?clamp(aspect,.89,2.08):clamp(aspect,.84,1.66);
     // Prevent pillars crossing the lens during a long pullback, and give
     // the side sweeps room to show the instrument at the lip of the stage.
     const pan=azimuth+dir*glide*(wide?.18:close?.245:.298);
-    const range=target/(2*framing*Math.tan(this.camera.fov*Math.PI/360));
+    const range=target/(2*framing*Math.tan(fov*Math.PI/360));
     const distance=inside?Math.min(.84,range):range;
-    return {x,y:wide&&electronic?3.03:y,z,aperture:aperture??this.shot.aperture,
+    return {fov,x,y:wide&&electronic?3.03:y,z,aperture:aperture??this.shot.aperture,
       distance:distance*(1-(wide?.079:.094)*glide),
       azimuth:wide?clamp(pan,-.35,.35):pan,
       tilt:tilt+glide*(wide?.033:.061)};
@@ -262,6 +266,7 @@ export class Director {
     const pose=this.pose(source,reduced,time);
     const {x,y,z,azimuth,tilt,distance}=pose;
     this.last={...pose};
+    this.camera.fov=pose.fov;
     this.camera.position.setFromSphericalCoords(distance,Math.PI*.5-tilt,azimuth);
     this.camera.position.x+=x;this.camera.position.y+=y;this.camera.position.z+=z;
     this.camera.lookAt(x,y,z);

@@ -23,7 +23,8 @@ export function part(parent,shape,finish,x,y,z,w=1,h=1,d=1){
 }
 export const box=(g,m,x,y,z,w,h,d)=>part(g,'box',m,x,y,z,w,h,d);
 export const ball=(g,m,x,y,z,w,h=w,d=w)=>part(g,Math.max(w,h,d)<.042?'bead':'ball',m,x,y,z,w,h,d);
-export const drum=(g,m,x,y,z,r,h,rTop=r)=>part(g,(r<.033?'pin:':'drum:')+(rTop/r).toFixed(3),m,x,y,z,r,h,r);
+// A stage floor needs far more sides than a drum before it looks round.
+export const drum=(g,m,x,y,z,r,h,rTop=r)=>part(g,(r<.033?'pin:':r>7?'disc:':'drum:')+(rTop/r).toFixed(3),m,x,y,z,r,h,r);
 export const ring=(g,m,x,y,z,r,width)=>part(g,(r<.066?'band:':'ring:')+(width/r).toFixed(3),m,x,y,z,r,r,r);
 export function hoop(...args){
   const o=ring(...args);o.rotation.x=pi*.5;return o;
@@ -52,15 +53,16 @@ export function wire(p,finish,a,b,gauge){
   o.press=0;
   return o;
 }
-export function bend(g,m,points,r,steps=20){
-  const key='bend:'+r+':'+steps+':'+points.join(',');
+// A swept tube with closed ends. The bore can taper towards its tip.
+export function bend(g,m,points,r,steps=20,tip=r){
+  const key='bend:'+r+','+tip+':'+steps+':'+points.join(',');
   return part(g,key,m,0,0,0);
 }
 export function lathe(g,m,x,y,z,profile){
   return part(g,'profile:'+profile.join(','),m,x,y,z);
 }
-export function carve(g,m,x,y,z,shape,depth,bevel=.012){
-  const geo=new T.ExtrudeGeometry(shape,{depth,curveSegments:8,bevelThickness:bevel,
+export function carve(g,m,x,y,z,shape,depth,bevel=.012,curves=8){
+  const geo=new T.ExtrudeGeometry(shape,{depth,curveSegments:curves,bevelThickness:bevel,
     bevelSize:bevel,bevelSegments:2});
   return part(g,geo,m,x,y,z);
 }
@@ -74,9 +76,51 @@ export function beam(g,hex,x,y,z,w,h,a,power){
   return o;
 }
 export function shade(g,x,y,z,w,d,power=.8){
-  const o=part(g,'shade',{hex:0xffffff,light:power},x,y+.008,z,w,d,1);
+  const o=part(g,'shade',{hex:0xffffff,light:power*.7},x,y+.008,z,w*.68,d*.68,1);
   o.rotation.x=-pi*.5;
   return o;
+}
+
+// A cable dropped across the floor. It wanders between its fixed points,
+// and strips of cloth tape hold it down where people walk.
+const barrel={hex:0x3c3c42,metal:.85,shine:.5,grain:0,light:0};
+const pocket={hex:0x34343a,metal:.7,shine:.52,grain:0,light:0},screw={hex:0xb9b8b4,metal:.9,shine:.74,grain:0,light:0};
+export function cable(g,m,tape,points,r=.014,strips=2){
+  const rand=randomSource(Math.round(Math.abs(points[0][0]*97+points[0][1]*31))+3),path=[];
+  for(let i=0;i<points.length-1;i++){
+    const [x,z]=points[i],[u,w]=points[i+1],n=Math.max(2,Math.round(Math.hypot(u-x,w-z)/.55));
+    for(let j=0;j<n;j++){
+      const k=j/n,slack=j?.09:0;
+      path.push([x+(u-x)*k+slack*(rand()-.5),r,z+(w-z)*k+slack*(rand()-.5)]);
+    }
+  }
+  const [x,z]=points.at(-1);path.push([x,r,z]);
+  bend(g,m,path,r,path.length*7);
+  // Each end drops into a low floor box, or it would stop in mid-air.
+  for(const [end,next] of [[path[0],path[1]],[path.at(-1),path.at(-2)]]){
+    const plug=group(g,end[0],0,end[2]);
+    plug.rotation.y=Math.atan2(end[0]-next[0],end[2]-next[2]);
+    // A steel floor pocket, screwed down, with its lid propped open. The
+    // cable ends in a ribbed boot and a turned metal connector.
+    box(plug,pocket,0,.003,r*9,r*15,.006,r*13);
+    box(plug,m,0,.0065,r*9.5,r*10,.002,r*8);
+    for(const x of [-1,1])for(const z of [3.4,14.6])ball(plug,screw,x*r*6.6,.007,r*z,r*.42,r*.2,r*.42);
+    const lid=group(plug,0,.008,r*14);lid.rotation.x=-1.15;
+    box(lid,pocket,0,0,-r*3.9,r*10,.004,r*7.8);
+    rod(plug,screw,[-r*4.6,.008,r*14],[r*4.6,.008,r*14],r*.32);
+    rod(plug,barrel,[0,r*1.35,r*2.2],[0,r*1.2,r*8.2],r*1.3);
+    rod(plug,m,[0,r*1.35,r*4.4],[0,r*1.3,r*5.2],r*1.42);
+    rod(plug,m,[0,r,-r*3.6],[0,r*1.35,r*2.3],r*1.02,r*1.24);
+    for(let i=0;i<4;i++)rod(plug,m,[0,r*(1.05+i*.07),r*(-2.6+i*1.2)],[0,r*(1.06+i*.07),r*(-2.1+i*1.2)],r*1.32);
+  }
+  for(let i=1;i<=strips;i++){
+    const j=Math.max(1,Math.min(path.length-2,Math.round(i*path.length/(strips+1)))),a=path[j-1],b=path[j+1];
+    const strip=group(g,path[j][0],0,path[j][2]);
+    strip.rotation.y=Math.atan2(b[0]-a[0],b[2]-a[2])+.12*(rand()-.5);
+    // The tape rides over the cable and lies flat on each side.
+    ball(strip,tape,0,.002,0,r*2.3,r*1.95,.075);
+    for(const s of [-1,1])box(strip,tape,s*(r*3.2),.0025,0,r*3.6,.003,.15);
+  }
 }
 
 // Store the displacement from each sharp corner in units of the fillet
@@ -123,13 +167,45 @@ function turnedCylinder(sides){
   return geo;
 }
 
+function sweptTube(curve,steps,r,tip){
+  const sides=Math.max(r,tip)>.04?18:10;
+  const tube=new T.TubeGeometry(curve,steps,r,sides);
+  const pos=Array.from(tube.attributes.position.array),normal=Array.from(tube.attributes.normal.array);
+  const index=Array.from(tube.index.array),ring=sides+1;
+  if(tip!==r)for(let j=0;j<=steps;j++){
+    const c=curve.getPointAt(j/steps),s=1+(tip/r-1)*j/steps;
+    for(let i=0;i<ring;i++){
+      const k=(j*ring+i)*3;
+      pos[k]=c.x+(pos[k]-c.x)*s;pos[k+1]=c.y+(pos[k+1]-c.y)*s;pos[k+2]=c.z+(pos[k+2]-c.z)*s;
+    }
+  }
+  // Separate vertices keep the rim of each cap crisp.
+  for(const end of [0,1]){
+    const c=curve.getPointAt(end),d=curve.getTangentAt(end).multiplyScalar(end?1:-1);
+    const from=end*steps*ring*3,base=pos.length/3;
+    pos.push(c.x,c.y,c.z);normal.push(d.x,d.y,d.z);
+    for(let i=0;i<ring;i++){
+      pos.push(pos[from+i*3],pos[from+i*3+1],pos[from+i*3+2]);
+      normal.push(d.x,d.y,d.z);
+      if(i<sides)index.push(base,base+1+i+(end?0:1),base+1+i+(end?1:0));
+    }
+  }
+  tube.dispose();
+  const geo=new T.BufferGeometry();
+  geo.setAttribute('position',new T.Float32BufferAttribute(pos,3));
+  geo.setAttribute('normal',new T.Float32BufferAttribute(normal,3));
+  geo.setIndex(index);
+  return geo;
+}
+
 export function geometry(shape){
   if(typeof shape!=='string')return shape;
   const [kind,q,steps,coords]=shape.split(':');
   if(kind==='bend'){
     const pts=coords.split(',').map(Number),curve=[];
     for(let i=0;i<pts.length;i+=3)curve.push(vec(pts[i],pts[i+1],pts[i+2]));
-    return new T.TubeGeometry(new T.CatmullRomCurve3(curve),+steps,+q,+q>.04?18:10);
+    const [r,tip]=q.split(',').map(Number);
+    return sweptTube(new T.CatmullRomCurve3(curve),+steps,r,tip);
   }
   if(kind==='profile'){
     const pts=q.split(',').map(Number),curve=[];
@@ -143,7 +219,8 @@ export function geometry(shape){
   if(kind==='ball')return new T.SphereGeometry(1,20,13);
   if(kind==='wire')return new T.CylinderGeometry(1,1,1,7,32,true);
   if(kind==='drum')return +q===1?turnedCylinder(36):new T.CylinderGeometry(+q,1,1,40);
-  if(kind==='ring')return new T.TorusGeometry(1,+q,9,+q<.009?144:56);
+  if(kind==='disc')return turnedCylinder(216);
+  if(kind==='ring')return new T.TorusGeometry(1,+q,9,+q<.0024?216:+q<.009?144:56);
   return new T.PlaneGeometry();
 }
 
@@ -277,6 +354,8 @@ export class Rig {
     this.movers=[];
     this.batches=[];
     this.secondary=[];
+    this.shells=[];
+    this.tubes=[];
     this.materials=['shade','beam','halo'].map(kind=>[kind,veil(kind,this.surfaces.uniforms.hdr)]);
   }
   // A desk is a set of related parts, such as the manuals of the organ.
@@ -300,6 +379,13 @@ export class Rig {
     for(const pose of this.animate)pose(0,0,true,null);
     this.root.updateMatrixWorld(true);
     this.scope?.sync();
+    const lit=this.surfaces.uniforms;
+    if(this.tubes.length>lit.tubes.value.length)throw Error('Too many neon rings');
+    this.tubes.forEach(({node,y,radius,hex},i)=>{
+      const at=node.localToWorld(vec(0,y,0)),hue=new T.Color(hex);
+      lit.tubes.value[i].set(at.x,at.y,at.z,radius*node.getWorldScale(vec(1,1,1)).x);
+      lit.tubeHue.value[i].set(hue.r,hue.g,hue.b);
+    });
     const sets=new Map(),background=new Map(),veils=new Map(this.materials);
     this.root.traverse(o=>{
       o.dynamic=!!(o.moving||o.parent?.dynamic);
@@ -307,7 +393,7 @@ export class Rig {
       if(!o.shape)return;
       // Shade the wide floor slabs, risers and walls last. Fragments
       // hidden behind the instruments can then fail the early depth test.
-      const broad=o.shape==='box'||o.shape==='drum:1.000';
+      const broad=o.shape==='box'||o.shape==='drum:1.000'||o.shape==='disc:1.000';
       const late=o.finish.grain===12||(broad&&!o.dynamic&&Math.max(o.scale.x,o.scale.y,o.scale.z)>7);
       const group=late?background:sets;
       if(!group.has(o.shape))group.set(o.shape,[]);
@@ -345,7 +431,15 @@ export class Rig {
     const geo=new T.BufferGeometry();
     geo.setAttribute('position',new T.BufferAttribute(pos,3));
     geo.setAttribute('color',new T.BufferAttribute(col,3));
-    const mat=new T.PointsMaterial({size:.048,vertexColors:true,transparent:true,
+    // A soft round grain. A plain point shows up as a square near the lens.
+    const speck=new Uint8Array(16*16*4).fill(255);
+    for(let i=0;i<256;i++){
+      const r=Math.hypot(i%16-7.5,(i>>4)-7.5)/7.5;
+      speck[i*4+3]=255*Math.max(0,1-r*r)**2;
+    }
+    const map=new T.DataTexture(speck,16,16);
+    map.minFilter=map.magFilter=T.LinearFilter;map.needsUpdate=true;
+    const mat=new T.PointsMaterial({map,size:.052,vertexColors:true,transparent:true,
       opacity:.58,blending:T.AdditiveBlending,depthWrite:false});
     this.particles=new T.Points(geo,mat);
     this.particles.layers.set(1);
@@ -375,6 +469,7 @@ export class Rig {
   dispose(){
     this.scene.traverse(node=>node.geometry?.dispose());
     for(const {proxy} of this.secondary)proxy.dispose();
+    this.particles?.material.map.dispose();
     this.particles?.material.dispose();
     this.skyline?.material.dispose();
     this.skyline?.dispose();
