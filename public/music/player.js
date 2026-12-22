@@ -92,6 +92,12 @@ export class Player {
       }
       this.stopClock();
       if (old) {old.volume.disconnect();old.onNote=old.onEffect=null;}
+      // A new stage can take longer to compile than the opening lead-in.
+      // Establish the audio origin after that work so bar one stays in sync.
+      if(old&&mode!==this.mode){
+        this.running=false;
+        await this.hooks.beforeModeChange?.(mode);
+      }
       Object.assign(this,{mode,seed,engine,composer:comp,pre,infos:[],notes:[],effects:[],decisions:[],queue:[],
         base:this.ctx.currentTime+.19,audibleTime:null,lastPrune:0,shifts:0,waiting:false});
       this.origin=this.base+.3;

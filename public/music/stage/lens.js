@@ -227,6 +227,34 @@ function pass(fragmentShader,extra={}){
     uniforms:{source:{value:null},stepUV:{value:new T.Vector2()},...extra},
     depthTest:false,depthWrite:false});
 }
+
+// Clip before the perspective divide. During close-ups the lid can cross
+// behind the eye, even when just a sliver of it is in the picture.
+function visibleLid(outline,frustum){
+  for(const plane of frustum.planes){
+    const clipped=[];
+    let a=outline.at(-1),da=plane.distanceToPoint(a)+.04;
+    for(const b of outline){
+      // Leave room for the bevel and the curved edge between outline points.
+      const db=plane.distanceToPoint(b)+.04;
+      if((da<0)!==(db<0))clipped.push(a.clone().lerp(b,da/(da-db)));
+      if(db>=0)clipped.push(b);
+      a=b;da=db;
+    }
+    if(!clipped.length)return clipped;
+    outline=clipped;
+  }
+  return outline;
+}
+
+// A one-pixel change in crop would otherwise destroy and reallocate the
+// multisample buffers and mip chain. Round up and leave a little slack.
+function mirrorSize(required,current){
+  required=Math.max(8,required);
+  if(required<=current&&required>current-64)return current;
+  return 32*Math.ceil(required/32);
+}
+
 export class Lens {
   constructor(samples,hdr=false){
     this.hdr={value:+hdr};
@@ -235,6 +263,7 @@ export class Lens {
     this.keyboard=new T.WebGLRenderTarget(1,1,{type,samples});
     this.lidImage=new T.WebGLRenderTarget(1,1,{type,samples,generateMipmaps:true,minFilter:T.LinearMipmapLinearFilter});
     this.lidView=new T.Matrix4();this.crop=new T.Matrix4();this.lidPoint=new T.Vector4();
+    this.lidFrustum=new T.Frustum();
     this.black=new T.Color(0);
     this.mirrorCamera=new T.PerspectiveCamera();
     this.forward=new T.Vector3();
@@ -344,20 +373,18 @@ export class Lens {
     m.lookAt(this.forward.add(m.position));
     m.updateMatrixWorld();
     const view=this.lidView.multiplyMatrices(m.projectionMatrix,m.matrixWorldInverse),q=this.lidPoint;
-    let x0=1,x1=-1,y0=1,y1=-1,behind=0;
-    for(const p of outline){
+    let x0=1,x1=-1,y0=1,y1=-1;
+    for(const p of visibleLid(outline,this.lidFrustum.setFromProjectionMatrix(view))){
       q.set(p.x,p.y,p.z,1).applyMatrix4(view);
-      if(q.w<.05){behind++;continue;}
       x0=Math.min(x0,q.x/q.w);x1=Math.max(x1,q.x/q.w);y0=Math.min(y0,q.y/q.w);y1=Math.max(y1,q.y/q.w);
     }
-    if(behind===outline.length)return;
-    if(behind){x0=y0=-1;x1=y1=1;}
     x0=Math.max(-1,x0-.02);y0=Math.max(-1,y0-.02);x1=Math.min(1,x1+.02);y1=Math.min(1,y1+.02);
     if(x1-x0<.03||y1-y0<.03)return;
     const sx=2/(x1-x0),sy=2/(y1-y0);
     this.crop.set(sx,0,0,-(x0+x1)/(x1-x0),0,sy,0,-(y0+y1)/(y1-y0),0,0,1,0,0,0,0,1);
     m.projectionMatrix.premultiply(this.crop);
-    this.lidImage.setSize(Math.max(8,Math.round(width*.85/sx)),Math.max(8,Math.round(height*.85/sy)));
+    this.lidImage.setSize(mirrorSize(width*.85/sx,this.lidImage.width),
+      mirrorSize(height*.85/sy,this.lidImage.height));
     const {normal,constant}=plane;
     u.mirror.value=null;u.reflecting.value=1;
     const strength=u.reflectionStrength.value;
@@ -421,12 +448,15 @@ export class Lens {
     // a fixed pixel grid so paused shots and fine wires stay still.
     const displayW=width,displayH=height;
     this.finish.uniforms.outputPixel.value.set(1/width,1/height);
-    const scale=Math.max(1,Math.min(2,quality*2,Math.sqrt(4400000/(width*height))));
+    // Avoid reallocating every buffer for a negligible change near the
+    // pixel cap. Keep the higher sample density in that case.
+    const limit=Math.min(2,Math.sqrt(4400000/(width*height)));
+    const scale=Math.max(1,quality*2>=limit*.97?limit:quality*2);
     width=Math.round(width*scale);height=Math.round(height*scale);
     rig.surfaces.uniforms.hdr.value=this.hdr.value;
     rig.setSecondary(true);
     try{
-      rig.surfaces.shadowPass(renderer,rig.scene,camera);
+      rig.surfaces.shadowPass(renderer,rig.scene,camera,refined>0);
       if(rig.electronic || quality>.72)this.reflect(renderer,rig,camera,width,height);
       else rig.surfaces.uniforms.reflectionStrength.value=0;
       if(quality>.72)this.reflectLid(renderer,rig,camera,width,height);
@@ -461,18 +491,24 @@ export class Lens {
     // The mirror and software path retain the inexpensive beam quads.
     rig.beams.layers.set(4);
     try{
-      const s=rig.surfaces.uniforms;
+      const {uniforms:s,material}=rig.surfaces;
       const recall=this.memory&&quality>.72;
       // There is nothing to reflect yet right after a cut. Light the new
       // view once without traced reflections, then use that frame.
       const known=recall&&this.lastRig===rig&&this.lastCut===cut&&this.known;
+      renderer.setRenderTarget(this.main);
+      rig.surfaces.depthPass(renderer,rig.scene,camera);
       for(let pass=known||!recall?1:0;pass<2;pass++){
         s.memory.value=pass&&recall?this.memory.texture:null;
         s.recall.value=pass&&recall?1:0;
         renderer.setRenderTarget(this.main);
-        rig.surfaces.depthPass(renderer,rig.scene,camera);
+        // Both passes see exactly the same geometry. Keep the depth buffer
+        // read-only so even a shader with mirror clipping can reject hidden
+        // fragments before running the expensive surface lighting.
         renderer.autoClearDepth=false;
-        try{renderer.render(rig.scene,camera);}finally{renderer.autoClearDepth=true;}
+        material.depthWrite=false;
+        try{renderer.render(rig.scene,camera);}
+        finally{material.depthWrite=true;renderer.autoClearDepth=true;}
         if(recall){
           this.memory.setSize(Math.max(1,width>>1),Math.max(1,height>>1));
           this.remember.uniforms.nearClip.value=camera.near;

@@ -1,6 +1,16 @@
 // Each pose is evaluated from audio time. No integration or frame counter,
 // so a hidden tab, a slow frame or a paused transport cannot introduce drift.
 export const clamp01=x=>Math.max(0,Math.min(1,x));
+// Audio can advance in blocks longer than two video frames. Run the pose
+// clock at wall speed between observations and correct drift gradually.
+// Bound the correction by elapsed time so it can't reverse a camera move.
+export function motionTime(previous,audible,elapsed){
+  if(previous===undefined||!(elapsed>=0&&elapsed<.25))return audible;
+  const estimate=previous+elapsed,error=audible-estimate;
+  if(Math.abs(error)>.25)return audible;
+  return estimate+elapsed*Math.max(-.08,Math.min(.08,error/.24));
+}
+
 export const smooth=x=>{x=clamp01(x);return x*x*(3-2*x);};
 export const hold=(n,t,release=.14)=>t<n.t?0:clamp01(1-(t-n.t-n.dur)/release);
 export const hit=(n,t,decay=6)=>t<n.t?0:Math.exp(-decay*(t-n.t));

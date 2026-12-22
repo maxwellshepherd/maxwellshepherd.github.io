@@ -97,6 +97,21 @@ const player=new Player({
     $('bar').setAttribute('aria-valuenow',percent);
     $('fill').style.width=percent+'%';
   },
+  beforeModeChange(value){
+    if(!stageOn||!stage||stage.mode===value)return;
+    connectStage(value,null);
+    if(!stageOn||!stage.visible||document.hidden)return;
+    // connectStage queued a frame with the instruments at rest. Let it
+    // finish before playback, even if the tab is hidden mid-switch.
+    return new Promise(resolve=>{
+      const ready=()=>{
+        document.removeEventListener('visibilitychange',ready);
+        resolve();
+      };
+      document.addEventListener('visibilitychange',ready);
+      requestAnimationFrame(ready);
+    });
+  },
   begin(n,value) {
     setMode(value);
     setStream(n);
@@ -140,9 +155,9 @@ function unavailable(message){
   setView(false);
   showMessage(message);
 }
-function connectStage(){
+function connectStage(value=mode,source=player.engine?player:null){
   if(!stage||!stageOn)return;
-  try{stage.connect(mode,player.engine?player:null);}
+  try{stage.connect(value,source);}
   catch(error){
     console.warn(error);
     unavailable('Couldn’t load the 3D stage. The score is still available.');
@@ -231,7 +246,10 @@ for(const button of modeButtons)button.addEventListener('click',()=>{
   if(player.busy||value===mode)return;
   if(!player.engine){
     setMode(value);preview(seed,true);
-  }else changeTransport(()=>player.start(seed,!player.running,value),true);
+  }else{
+    if(stageOn)stage?.preload(value);
+    changeTransport(()=>player.start(seed,!player.running,value),true);
+  }
 });
 $('play').addEventListener('click',play);
 $('next').addEventListener('click',next);

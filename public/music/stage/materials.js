@@ -21,9 +21,10 @@ export function randomSource(seed=151){
 
 // Tileable multi-octave noise. One channel holds pores, the other two
 // contain the long fibres and ripple of quarter-sawn wood.
-function grainTexture(){
-  const size=1024, pixels=new Uint8Array(size*size*4), rand=randomSource();
-  const field=Float32Array.from({length:size*size},()=>rand()-.5);
+function grainPixels(size){
+  const pixels=new Uint8Array(size*size*4), rand=randomSource();
+  const field=new Float32Array(size*size);
+  for(let i=0;i<field.length;i++)field[i]=rand()-.5;
   const at=(x,y)=>field[(x&(size-1))+size*(y&(size-1))];
   function noise(x,y,n){
     const i=Math.floor(x),j=Math.floor(y),u=x-i,v=y-j;
@@ -47,7 +48,16 @@ function grainTexture(){
     const brush=noise(u*16,v*512,512)+.44*noise(u*4,v*128,128);
     pixels[i+3]=128+104*brush+14*at(x,y);
   }
-  const t=new T.DataTexture(pixels,size,size);
+  return pixels;
+}
+
+// Both stages use the same pattern. Keep its bytes across mode changes,
+// while letting each rig release its own GPU texture.
+let grain;
+function grainTexture(){
+  const size=1024;
+  grain??=grainPixels(size);
+  const t=new T.DataTexture(grain,size,size);
   t.wrapS=t.wrapT=T.RepeatWrapping;
   t.generateMipmaps=true;
   t.minFilter=T.LinearMipmapLinearFilter;t.magFilter=T.LinearFilter;t.anisotropy=8;t.needsUpdate=true;
@@ -171,7 +181,7 @@ uniform vec4 stations[8],hollow;
 uniform float probing;
 uniform mat4 lightMatrix;
 uniform vec3 key;
-uniform vec4 pools[4],tubes[11];
+uniform vec4 tubes[11];
 uniform vec3 tubeHue[11];
 uniform vec4 show;
 uniform float synth,probeReady,probeHdr;
@@ -1092,23 +1102,6 @@ void main(){
     vec3 city=mix(vec3(.42,.24,1.),vec3(1.,.56,.27),smoothstep(-4.,5.,P.x));
     rgb+=city*sat(.2-n.z)*(.3*diffuse+reflected*(.1+1.3*fres))*sky*smoothstep(0.,2.5,P.y);
   }
-  for(int i=0;i<4;i++){
-    if(pools[i].w<=0.)continue;
-    vec3 aim=pools[i].xyz;
-    vec3 delta=P-aim;
-    vec3 up=vec3(.28*aim.x,10.5,-3.8)-aim;
-    float axial=dot(up,delta)/dot(up,up);
-    vec3 radial=delta-axial*up;
-    float width=max(.4,1.35-axial);
-    float cone=1.-smoothstep(.12,2.25,dot(radial,radial)/(width*width));
-    float light=pools[i].w*cone/(1.+.094*dot(delta,delta));
-    vec3 tint=vec3(1.,.71,.35);
-    if(synth>.5)tint=aim.x<0.?vec3(.14,.64,1.):vec3(1.,.14,.41);
-    vec3 l=normalize(up-delta);
-    float glint=pow(sat(dot(l,refl)),16.);
-    vec3 direct=base*sat(dot(n,l))*.29+reflected*(.19+.91*glint);
-    rgb+=tint*light*(.012+direct+.095*fres);
-  }
   if(mirrored){
     vec4 projected=mirrorMatrix*vec4(P,1.);
     vec2 uv=.5+.5*projected.xy/projected.w;
@@ -1261,7 +1254,6 @@ export function surfaces(electronic){
     blockers:{value:null},hdr:{value:0},viewHeight:{value:720},mirror:{value:null},mirrorMatrix:{value:new T.Matrix4()},
     reflecting:{value:0},clip:{value:new T.Vector4(0,1,0,-.002)},lidImage:{value:null},lidMatrix:{value:new T.Matrix4()},lidPlane:{value:new T.Vector4()},lidShare:{value:0},reflectionStrength:{value:0},room:{value:null},probeReady:{value:0},probeHdr:{value:0},bounce:{value:null},memory:{value:null},memoryMatrix:{value:new T.Matrix4()},recall:{value:0},tick:{value:0},wobble:{value:new T.Vector2()},bounced:{value:0},synth:{value:+electronic},grain:{value:grainTexture()},veneer:{value:timber()},woods:{value:null},photos:{value:0},
     key:{value:key},shadow:{value:null},lightMatrix:{value:new T.Matrix4()},closer:{value:1},
-    pools:{value:Array.from({length:4},()=>new T.Vector4(0,0,0,0))},
     tubes:{value:Array.from({length:11},()=>new T.Vector4(0,0,0,0))},tubeHue:{value:Array.from({length:11},()=>new T.Vector3())},
     show:{value:new T.Vector4(0,0,0,0)}};
   const material=new T.ShaderMaterial({uniforms,vertexShader,fragmentShader,side:T.DoubleSide});
@@ -1277,11 +1269,6 @@ export function surfaces(electronic){
       float low=fract(d*255.);
       gl_FragColor=vec4(d-low/255.,low,0.,1.);
     }`,side:T.DoubleSide});
-  for(const mat of [material,depth]){
-    mat.defaultAttributeValues.wave=[0,0,0,0];
-    mat.defaultAttributeValues.press=[0];
-    mat.defaultAttributeValues.fillet=[0,0,0,0];
-  }
   const cam=new T.OrthographicCamera(-13,13,12,-12,.1,60);
   cam.layers.set(0);
   const noBlocker=new T.Color(1,1,1);
@@ -1289,6 +1276,11 @@ export function surfaces(electronic){
   // sample, however many instruments stand behind one another.
   const lay=new T.ShaderMaterial({uniforms:{viewHeight:uniforms.viewHeight},vertexShader,
     fragmentShader:'void main(){gl_FragColor=vec4(0.);}',side:T.DoubleSide,colorWrite:false});
+  for(const mat of [material,depth,lay]){
+    mat.defaultAttributeValues.wave=[0,0,0,0];
+    mat.defaultAttributeValues.press=[0];
+    mat.defaultAttributeValues.fillet=[0,0,0,0];
+  }
   function depthPass(renderer,scene,camera){
     const background=scene.background,mask=camera.layers.mask;
     scene.background=null;scene.overrideMaterial=lay;camera.layers.set(0);
@@ -1351,8 +1343,13 @@ export function surfaces(electronic){
     uniforms.closer.value=13/size;
     uniforms.lightMatrix.value.multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse);
   }
-  function shadowPass(renderer,scene,camera){
+  const shadowView=new T.Matrix4();
+  function shadowPass(renderer,scene,camera,refining=false){
     aimShadow(camera);
+    // Paused samples jitter the eye, but usually land on the same
+    // light-space grid. The pose stays fixed during refinement.
+    if(refining&&shadowView.equals(uniforms.lightMatrix.value))return;
+    shadowView.copy(uniforms.lightMatrix.value);
     const background=scene.background;
     scene.background=noBlocker;
     scene.overrideMaterial=depth;
@@ -1371,10 +1368,9 @@ export function surfaces(electronic){
       shadowPass(renderer,scene);
       uniforms.shadow.value=target.depthTexture;
       uniforms.blockers.value=target.texture;
-      this.capture(renderer,scene);
     },
-    // Run again once the baked light arrives, so that polished metal and
-    // the surfaces it reflects agree on the colour of the room.
+    // Rebuild a temporary capture once the baked light arrives, so that
+    // polished metal and the surfaces it reflects agree on the room.
     capture(renderer,scene,shells=[]){
       if(!renderer.isWebGLRenderer)return;
       const hdr=!!renderer.getContext().getExtension('EXT_color_buffer_float');

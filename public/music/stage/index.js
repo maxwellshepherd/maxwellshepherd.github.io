@@ -1,6 +1,7 @@
 import {finishes,applyFinishes} from './finishes.js';
 import * as T from '../vendor/three.module.min.js';
 import {Rig,clamp} from './rig.js';
+import {motionTime} from './motion.js';
 import {hall} from './hall.js';
 import {club} from './club.js';
 import {Lens} from './lens.js';
@@ -48,23 +49,35 @@ export class Stage {
       this.rig?.dispose();this.rig=null;
     });
   }
+  preload(mode){
+    // Start decoding during the outgoing music's fade. finishes caches
+    // both pending requests and decoded maps for the subsequent connect.
+    return finishes(mode==='synth');
+  }
   connect(mode,player){
     const changed=player?.origin!==this.origin || this.player!==player;
     this.player=player;
     this.origin=player?.origin;
     if(!this.rig||this.mode!==mode){
-      this.rig?.dispose();
+      const previous=this.rig;
       this.mode=mode;
+      this.quality=1;
+      this.fastWindows=0;
+      const maps=this.preload(mode);
       const rig=this.rig=new Rig(mode==='synth');
-      finishes(rig.electronic).then(images=>{
+      try{
+        (rig.electronic?club:hall)(rig);
+        rig.build(this.renderer);
+        // Keep the shared surface program alive across mode switches.
+        if(previous)this.renderer.compile(rig.scene,this.camera);
+      }finally{previous?.dispose();}
+      maps.then(images=>{
         if(this.rig!==rig)return;
         applyFinishes(rig,images);
         rig.surfaces.capture(this.renderer,rig.scene,rig.shells);
         if(this.lens)this.lens.lastRig=null;
         this.draw();
       });
-      (rig.electronic?club:hall)(rig);
-      rig.build(this.renderer);
       this.director=new Director(this.camera,rig);
       $('camera').replaceChildren(new Option('Auto camera','auto'),new Option('Full stage','wide'),
         ...Array.from(rig.shots.keys(),name=>new Option(name,name)));
@@ -91,6 +104,7 @@ export class Stage {
     }else{
       cancelAnimationFrame(this.raf);
       this.raf=null;
+      this.audioTime=undefined;
     }
   }
   render(ms){
@@ -113,8 +127,11 @@ export class Stage {
     }else if(++this.frames>=80){
       // Hysteresis avoids resizing whenever a single expensive frame lands.
       const avg=(ms-this.since)/this.frames;
-      this.fastWindows=avg<16?this.fastWindows+1:0;
-      if(avg>24)this.quality=Math.max(.65,this.quality-.1);
+      // Keep native pixels and the live mirrors unless the sustained
+      // rate drops below about 33 fps. A steady 60 Hz can recover too.
+      const floor=this.lens&&avg<=30?.8:.65;
+      this.fastWindows=avg<17.5?this.fastWindows+1:0;
+      if(avg>24&&this.quality>floor)this.quality=Math.max(floor,this.quality-.1);
       if(this.fastWindows>=3){this.quality=Math.min(1,this.quality+.05);this.fastWindows=0;}
       this.frames=0;this.since=ms;
     }
@@ -126,15 +143,16 @@ export class Stage {
     const width=Math.round(w*scale),height=Math.round(h*scale);
     if(canvas.width!==width||canvas.height!==height)renderer.setSize(width,height,false);
     camera.aspect=w/h;
+    // If the maps arrived before the first frame, their capture already
+    // includes the room. Only build a temporary probe on a slower load.
+    if(!rig.surfaces.uniforms.room.value)rig.surfaces.capture(renderer,rig.scene);
     rig.surfaces.uniforms.viewHeight.value=height;
-    // Some devices advance currentTime in blocks longer than a video
-    // frame. Interpolate between observations, always locking back to
-    // the output clock on pause, discontinuities and hidden-tab returns.
-    const audible=player?.now??0;
-    const estimate=this.audioTime+(ms-this.last)*.001;
-    const time=running && Math.abs(estimate-audible)<.033?
-      estimate+(audible-estimate)*.16:audible;
-    this.audioTime=time;
+    // Sample both clocks together. The animation callback's timestamp
+    // can be several refresh intervals old when the GPU is busy.
+    const now=performance.now(),audible=player?.now??0;
+    const time=running?motionTime(this.audioTime,audible,(now-this.sampledAt)*.001):audible;
+    this.sampledAt=now;
+    this.audioTime=running?time:undefined;
     if(!this.refined)director.frame(player,still,time);
     // The director chooses the lens angle, so this has to come after it.
     camera.updateProjectionMatrix();

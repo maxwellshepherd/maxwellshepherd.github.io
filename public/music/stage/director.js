@@ -179,8 +179,7 @@ export class Director {
     this.reset();
     if(mode==='auto'&&source)this.start=source.now-source.origin;
   }
-  cut(source,force=false){
-    const t=source.now;
+  cut(source,force=false,t=source.now){
     const i=source.infos?.find(info=>info.t0<=t+.06&&t+.06<info.t1)||source.current;
     if(!i)return;
     const elapsed=Math.max(0,t-source.origin);
@@ -231,12 +230,14 @@ export class Director {
   }
   pose(source,reduced,time=source?.now){
     if(this.manual)return this.manual;
-    const fov=this.shot===hero?lenses.wide:lenses.close;
     const auto=this.mode==='auto'&&!reduced;
-    if(auto&&source)this.cut(source);
+    if(auto&&source)this.cut(source,false,time);
     const close=auto&&this.close;
     const {position,width,angle,elevation,inside,aperture}=close||this.shot;
     const wide=this.shot===hero, electronic=this.rig.electronic;
+    // Pick the lens after the cut. It sets both projection and distance
+    // and must agree with the new shot on its very first frame.
+    const fov=wide?lenses.wide:lenses.close;
     const [x,y,z]=position;
     const elapsed=source?Math.max(0,time-source.origin-this.start):0;
     const glide=auto?Math.sin(elapsed*(this.insert?.69:.228)):0;

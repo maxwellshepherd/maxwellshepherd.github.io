@@ -1,6 +1,5 @@
 import * as T from '../vendor/three.module.min.js';
 import {surfaces,veil,randomSource} from './materials.js';
-import {energy,smooth} from './motion.js';
 
 export const pi=Math.PI, tau=2*pi;
 export const clamp=(x,lo=0,hi=1)=>Math.max(lo,Math.min(hi,x));
@@ -244,7 +243,18 @@ function secondaryGeometry(shape,parts){
 function tint(o,batch,i){
   const {hex}=o.finish;
   const factor=batch.surface?1:o.light;
-  batch.instanceColor.setXYZ(i,(hex>>>16)*factor/255,((hex>>8)&255)*factor/255,(hex&255)*factor/255);
+  const r=Math.fround((hex>>>16)*factor/255),g=Math.fround(((hex>>8)&255)*factor/255),b=Math.fround((hex&255)*factor/255);
+  const color=batch.instanceColor;
+  if(color.getX(i)===r&&color.getY(i)===g&&color.getZ(i)===b)return false;
+  color.setXYZ(i,r,g,b);
+  return true;
+}
+
+// A transformed box also covers parts under a rotated, nonuniform scale.
+// Use the union of both meshes, since every camera culls independently.
+function boundBatch(batch){
+  batch.computeBoundingBox();
+  batch.boundingBox.getBoundingSphere(batch.boundingSphere??=new T.Sphere());
 }
 
 // Keep the articulated hierarchy for animation and flatten it for the GPU.
@@ -252,7 +262,7 @@ function tint(o,batch,i){
 function batchParts(shape,parts,material,surface){
   const geo=geometry(shape),count=parts.length;
   const batch=new T.InstancedMesh(geo,material,count);
-  batch.frustumCulled=false;
+  batch.matrixAutoUpdate=false;
   batch.surface=surface;
   batch.instanceColor=new T.InstancedBufferAttribute(new Float32Array(count*3),3);
   const props=new T.InstancedBufferAttribute(new Float32Array(count*4),4);
@@ -265,6 +275,10 @@ function batchParts(shape,parts,material,surface){
   }
   parts.sort((a,b)=>a.dynamic-b.dynamic);
   const first=parts.findIndex(o=>o.dynamic);
+  // Wires and light cards move in the shader. Large mixed batches span
+  // the stage, so walking thousands of matrices to re-bound them rarely
+  // saves a draw. The smaller batches usually belong to one instrument.
+  batch.frustumCulled=surface&&!wave&&(first<0||count<=128);
   for(let i=0;i<count;i++){
     const o=parts[i],m=o.finish;
     props.setXYZW(i,m.metal,m.shine,m.grain,o.light);
@@ -279,66 +293,33 @@ function batchParts(shape,parts,material,surface){
       attr.needsUpdate=true;
     };
     batch.sync=()=>{
+      let moved=false,lit=false,tinted=false;
       for(let i=first;i<count;i++){
-        const o=parts[i];
-        batch.setMatrixAt(i,o.matrixWorld);
-        if(surface)props.setXYZW(i,o.finish.metal,o.finish.shine,o.finish.grain,o.light);
+        const o=parts[i],m=o.matrixWorld.elements;
+        for(let j=0;j<16;j++)if(batch.instanceMatrix.array[i*16+j]!==Math.fround(m[j])){
+          batch.setMatrixAt(i,o.matrixWorld);
+          moved=true;
+          break;
+        }
+        const {metal,shine,grain}=o.finish;
+        if(surface&&(props.getW(i)!==Math.fround(o.light)||props.getX(i)!==Math.fround(metal)||
+          props.getY(i)!==Math.fround(shine)||props.getZ(i)!==Math.fround(grain))){
+          props.setXYZW(i,metal,shine,grain,o.light);
+          lit=true;
+        }
         if(wave){o.wave.toArray(wave.array,i*4);press.setX(i,o.press);}
-        tint(o,batch,i);
+        if(tint(o,batch,i))tinted=true;
       }
-      update(batch.instanceMatrix);
-      if(surface)update(props);
+      if(moved){
+        update(batch.instanceMatrix);
+        if(batch.frustumCulled)boundBatch(batch);
+      }
+      if(lit)update(props);
       if(wave){update(wave);update(press);}
-      update(batch.instanceColor);
+      if(tinted)update(batch.instanceColor);
     };
   }
   return batch;
-}
-
-// The emitted light, illuminated surfaces and cone of suspended dust use
-// the same four positions and intensities. Each pool is tied to a desk.
-function spotlights(rig){
-  const electronic=rig.electronic;
-  const pools=rig.surfaces.uniforms.pools.value;
-  const top=vec(),bottom=vec();
-  const lamps=pools.map(()=>{
-    const lamp=moving(beam(rig.root,0xffe3b3,0,0,0,5.2,1,0,0));
-    lamp.name='Follow spot';
-    return lamp;
-  });
-  return (t,reduced)=>{
-    let cutoff=0;
-    for(const p of pools)p.w=0;
-    for(const desk of rig.shots.values()){
-      if(!desk.notes.length||desk.name==='Laser array')continue;
-      // A slower optical fade than the note attack keeps running
-      // sixteenths from strobing, even on the electronic stage.
-      let level=0;
-      for(const n of desk.notes){
-        const dt=t-n.t,tail=dt-n.dur;
-        const lamp=n.dyn*smooth((dt+.085)/.208)*(1-smooth(tail/.56));
-        const now=energy(n,t)*smooth(dt/.106);
-        const v=Math.max(lamp*.91,now);
-        level=Math.max(level,v*(n.primary?1.15:1));
-      }
-      if(level<=cutoff)continue;
-      const weakest=pools.reduce((a,b)=>a.w<b.w?a:b);
-      cutoff=Math.max(cutoff,weakest.w);
-      weakest.set(...desk.position,level);
-    }
-    for(let i=0;i<pools.length;i++){
-      const p=pools[i],lamp=lamps[i];
-      // At the fourth/fifth voice boundary the pool fades to zero
-      // before it can reappear at another desk.
-      p.w*=smooth((p.w-cutoff)/.19);
-      if(!p.w||reduced){lamp.light=0;continue;}
-      top.set(.28*p.x,10.5,-3.8);
-      bottom.set(p.x,p.y,p.z).sub(top).multiplyScalar(1.36).add(top);
-      between(lamp,bottom,top);
-      lamp.finish.hex=electronic?(p.x<0?0x65cbff:0xff66ac):0xffdea6;
-      lamp.light=(electronic?.4:.213)*Math.min(1,p.w);
-    }
-  };
 }
 
 export class Rig {
@@ -348,7 +329,7 @@ export class Rig {
     this.scene=new T.Scene();
     this.scene.background=new T.Color(electronic?0x060719:0x100c10);
     this.surfaces=surfaces(electronic);
-    this.animate=[spotlights(this)];
+    this.animate=[];
     this.shots=new Map();
     this.tracks=new Map();
     this.movers=[];
@@ -409,7 +390,13 @@ export class Rig {
       if(proxy){
         proxy.setAttribute('finish',batch.geometry.attributes.finish);
         this.secondary.push({batch,proxy,original:batch.geometry});
+        if(batch.frustumCulled){
+          batch.geometry.computeBoundingBox();
+          proxy.computeBoundingBox();
+          batch.geometry.boundingBox.union(proxy.boundingBox);
+        }
       }
+      if(batch.frustumCulled)boundBatch(batch);
       this.batches.push(batch);
       if(!material)this.scene.add(batch);
     }

@@ -50,6 +50,11 @@ export class Score {
       if (this.source)this.paint();
     });
     this.resize.observe(this.canvas);
+    this.visible=true;
+    new IntersectionObserver(([entry])=>{
+      this.visible=entry.isIntersecting;
+      if(this.visible)this.paint();
+    }).observe(this.canvas);
     this.size();
   }
   size(){
@@ -137,6 +142,9 @@ export class Score {
   paint(){
     const {w,h,ctx:c,source:s,preview}=this;
     if (!s || !w || !h || !s.current)return;
+    // Score view also animates the sky above the score. On the 3D stage
+    // neither canvas needs painting until the score comes into view.
+    if(!this.visible&&document.body.classList.contains('theatre'))return;
     const t=s.now, synth=s.current.electronic;
     const past=preview ? 0 : Math.min(w*.35/(w<440?32:47),Math.max(0,t-s.origin));
     const speed=preview ? (w-16)/this.previewWindow():w<440?32:47;
