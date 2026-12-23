@@ -35,13 +35,14 @@ function setMode(value){
 }
 setMode(mode);
 const feed=new Choices();
-const score=new Score();
+const score=new Score(resumeDrawing);
 
 function link(){
   const u=new URL(location.href);
   u.search='';u.hash='';
   if(mode==='synth')u.searchParams.set('mode',mode);
   u.searchParams.set('seed',String(seed));
+  if(new URLSearchParams(location.search).get('stats')==='1')u.searchParams.set('stats','1');
   return u.href;
 }
 function setStream(n,save=true){
@@ -71,8 +72,10 @@ function preview(n,save=false) {
 let raf=0,last=0;
 const reduced=matchMedia('(prefers-reduced-motion: reduce)');
 function animate(ms){
-  if (!player.running || document.hidden || reduced.matches) {raf=0;return;}
-  if(ms-last>1000/40){score.paint();last=ms;}
+  // The stage follows every display refresh. Stop the separate score
+  // loop when it's offscreen, especially in full-screen playback.
+  if (!player.running || document.hidden || reduced.matches || (stageOn&&!score.visible)) {raf=0;return;}
+  if(ms-last>=1000/40){score.paint();last=ms;}
   raf=requestAnimationFrame(animate);
 }
 function resumeDrawing(){
@@ -153,6 +156,7 @@ function showMessage(message){
 }
 function unavailable(message){
   setView(false);
+  resumeDrawing();
   showMessage(message);
 }
 function connectStage(value=mode,source=player.engine?player:null){
@@ -180,7 +184,7 @@ $('view').onclick=()=>{
   try{sessionStorage.setItem('view',stageOn?'stage':'score');}catch{}
   if(stageOn){
     if(stage)connectStage();else loadStage();
-  }else score.paint();
+  }else resumeDrawing();
 };
 function wake(){
   document.body.classList.remove('idle');

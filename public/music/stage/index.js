@@ -9,23 +9,63 @@ import {Director} from './director.js';
 
 const $=id=>document.getElementById(id);
 const reduced=matchMedia('(prefers-reduced-motion: reduce)');
+// iPadOS can request the desktop site and identify itself as macOS.
+const ipad=/iPad/.test(navigator.userAgent)||
+  (navigator.maxTouchPoints>1&&/Macintosh|MacIntel/.test(navigator.userAgent+' '+navigator.platform));
+
+// Measure submitted frames without reading pixels or waiting for the GPU.
+// Update the overlay once a second so it doesn't compete with the scene.
+function frameStats(canvas,lens){
+  const label=document.createElement('div');
+  label.id='stage-stats';
+  label.setAttribute('aria-hidden','true');
+  canvas.after(label);
+  const times=[];
+  let start,last;
+  return (now,running,reset)=>{
+    if(!running||reset||last===undefined){
+      times.length=0;
+      start=last=running?now:undefined;
+    }else{
+      times.push(now-last);
+      last=now;
+      if(now-start<1000)return;
+    }
+    const size=lens?.main||canvas;
+    const details=[size.width+' × '+size.height,lens?.hdr.value?'HDR':'SDR'];
+    if(lens?.main.samples)details.push(lens.main.samples+'× MSAA');
+    let rate=running?'Measuring…':'Paused';
+    if(times.length){
+      times.sort((a,b)=>a-b);
+      const fps=1000*times.length/(now-start),p95=times[Math.ceil(times.length*.95)-1];
+      rate=fps.toFixed(1)+' fps · p95 '+Math.round(p95)+' ms · peak '+Math.round(times.at(-1))+' ms';
+      times.length=0;
+      start=now;
+    }
+    const text=rate+'\n'+details.join(' · ');
+    if(label.textContent!==text)label.textContent=text;
+  };
+}
 
 export class Stage {
   constructor(canvas,failed){
     this.canvas=canvas;
-    const context=canvas.getContext('webgl2',{alpha:false,antialias:true,powerPreference:'high-performance'});
+    // On iPad the canvas only receives the final full-screen image.
+    // Depth and multisampling live on the lens targets that draw geometry.
+    const context=canvas.getContext('webgl2',{alpha:false,antialias:!ipad,depth:!ipad,powerPreference:'high-performance'});
     if(!context)throw Error('WebGL 2 is unavailable');
     this.renderer=new T.WebGLRenderer({canvas,context});
     const debug=context.getExtension('WEBGL_debug_renderer_info');
     const device=debug?context.getParameter(debug.UNMASKED_RENDERER_WEBGL):'';
-    if(!/swiftshader|llvmpipe|software/i.test(device)){
+    if(ipad||!/swiftshader|llvmpipe|software/i.test(device)){
       const samples=context.getParameter(context.MAX_SAMPLES);
       // Keep multisampling on devices that only support it on RGBA8.
       const hdr=context.getExtension('EXT_color_buffer_float') &&
         context.getInternalformatParameter(context.RENDERBUFFER,context.RGBA16F,context.SAMPLES);
       const multi=Math.min(samples,4);
-      this.lens=new Lens(multi,!!hdr && hdr.includes(multi));
+      this.lens=new Lens(multi,!!hdr && hdr.includes(multi),ipad);
     }
+    if(new URL(location.href).searchParams.get('stats')==='1')this.stats=frameStats(canvas,this.lens);
     this.camera=new T.PerspectiveCamera(31,1,.067,107);
     this.camera.layers.enable(1);
     this.visible=true;
@@ -34,7 +74,15 @@ export class Stage {
     this.render=this.render.bind(this);
     this.draw=this.draw.bind(this);
     this.controls();
-    new ResizeObserver(this.draw).observe(canvas);
+    // Read layout on resize instead of forcing a layout check at every
+    // ProMotion refresh. Preserve the canvas's integer CSS dimensions.
+    const resize=()=>{
+      this.width=canvas.clientWidth;
+      this.height=canvas.clientHeight;
+      this.draw();
+    };
+    resize();
+    new ResizeObserver(resize).observe(canvas);
     new IntersectionObserver(([entry])=>{
       this.visible=entry.isIntersecting;
       this.draw();
@@ -117,15 +165,16 @@ export class Stage {
       this.raf=requestAnimationFrame(this.render);
       return;
     }
-    const w=canvas.clientWidth,h=canvas.clientHeight;
+    const w=this.width,h=this.height;
     if(!w||!h)return;
     // Nothing moves while the music is paused. Spend a few more frames on
     // the same picture, so soft shadows and edges settle, and then stop.
     this.refined=this.dirty||running?0:this.refined+1;
     if(this.dirty||!running||still){
       this.frames=0;this.since=ms;
-    }else if(++this.frames>=80){
+    }else if(++this.frames>=80&&ms-this.since>=1300){
       // Hysteresis avoids resizing whenever a single expensive frame lands.
+      // Keep the same minimum observation time on 60 and 120 Hz displays.
       const avg=(ms-this.since)/this.frames;
       // Keep native pixels and the live mirrors unless the sustained
       // rate drops below about 33 fps. A steady 60 Hz can recover too.
@@ -150,6 +199,7 @@ export class Stage {
     // Sample both clocks together. The animation callback's timestamp
     // can be several refresh intervals old when the GPU is busy.
     const now=performance.now(),audible=player?.now??0;
+    const reset=this.audioTime===undefined;
     const time=running?motionTime(this.audioTime,audible,(now-this.sampledAt)*.001):audible;
     this.sampledAt=now;
     this.audioTime=running?time:undefined;
@@ -173,6 +223,7 @@ export class Stage {
     }
     this.dirty=false;
     this.last=ms;
+    this.stats?.(now,running,reset);
     if(running||this.lens&&this.refined<32)this.raf=requestAnimationFrame(this.render);
   }
   cameraMode(){

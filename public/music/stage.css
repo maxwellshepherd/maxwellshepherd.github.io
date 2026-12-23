@@ -15,6 +15,13 @@
 }
 #world:active {cursor:grabbing;}
 #world:focus-visible {outline-offset:-4px;}
+#stage-stats {
+  position:absolute;z-index:1;top:46px;left:max(14px,env(safe-area-inset-left));
+  pointer-events:none;white-space:pre;user-select:none;
+  padding:6px 10px;border-radius:6px;background:#060b12d9;color:#f4ead5;
+  font:12px/1.5 ui-monospace,Menlo,monospace;
+}
+.focus #stage-stats,#stage:fullscreen #stage-stats {top:calc(var(--head) + 8px);}
 .theatre .hero {
   height:clamp(598px, min(92svh,64vw),1140px);min-height:0;max-height:none;
   padding-bottom:0; pointer-events:none;

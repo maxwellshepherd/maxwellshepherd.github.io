@@ -40,7 +40,7 @@ const fraction=(t,seq,k)=>clamp((t-seq[k])/(seq[k+1]-seq[k]));
 const reduced=matchMedia('(prefers-reduced-motion: reduce)');
 
 export class Score {
-  constructor(){
+  constructor(onVisible=()=>this.paint()){
     this.sky=makeSky($('landscape'),$('constellation'));
     this.canvas=$('viz');
     this.ctx=this.canvas.getContext('2d');
@@ -53,7 +53,7 @@ export class Score {
     this.visible=true;
     new IntersectionObserver(([entry])=>{
       this.visible=entry.isIntersecting;
-      if(this.visible)this.paint();
+      if(this.visible)onVisible();
     }).observe(this.canvas);
     this.size();
   }

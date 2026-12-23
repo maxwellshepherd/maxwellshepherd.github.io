@@ -45,6 +45,7 @@ void main(){
 const resolve=`
 uniform sampler2D history,depth;
 uniform mat4 toPrevious;
+uniform bool nativeSize;
 uniform float accumulate,settled,nearClip,farClip;
 float packDistance(float d){
   float z=nearClip*farClip/(farClip-d*(farClip-nearClip));
@@ -54,7 +55,8 @@ void main(){
   // Closest covered subsample owns the motion vector. One arbitrarily
   // chosen depth texel can switch between a fine wire and the far wall.
   vec2 sub=stepUV*vec2(.25,-.25);
-  float z=min(min(textureLod(depth,at+sub,0.).r,textureLod(depth,at-sub,0.).r),
+  float z=nativeSize?textureLod(depth,at,0.).r:
+          min(min(textureLod(depth,at+sub,0.).r,textureLod(depth,at-sub,0.).r),
               min(textureLod(depth,at+sub.xx,0.).r,textureLod(depth,at-sub.xx,0.).r));
   vec3 center=texture2D(source,at).rgb;
   if(settled>.5){
@@ -112,6 +114,7 @@ void main(){
 
 const composite=`
 ${film}
+uniform bool nativeSize;
 uniform float hdr;
 uniform sampler2D depth,glow,veil,shafts,metered;
 uniform float nearClip,farClip,focus,club,aperture,tick,spin;
@@ -174,7 +177,8 @@ void main(){
   // A thin-lens circle of confusion. Background samples falling on
   // a focused silhouette do not drag a bright edge across the subject.
   vec2 sub=outputPixel*vec2(.25,-.25);
-  float plane=min(min(distanceToLens(at+sub),distanceToLens(at-sub)),
+  // With matching grids all four taps hit the same nearest depth texel.
+  float plane=nativeSize?d0:min(min(distanceToLens(at+sub),distanceToLens(at-sub)),
                   min(distanceToLens(at+sub.xx),distanceToLens(at-sub.xx)));
   float radius=focus>0.?clamp((abs(1.-focus/plane)-.105)*aperture,0.,6.4):
     club*.5*smoothstep(31.,46.,plane);
@@ -256,12 +260,15 @@ function mirrorSize(required,current){
 }
 
 export class Lens {
-  constructor(samples,hdr=false){
+  constructor(samples,hdr=false,tiled=false){
+    this.tiled=tiled;
+    this.nativeSize={value:false};
     this.hdr={value:+hdr};
     const type=hdr?T.HalfFloatType:T.UnsignedByteType;
     this.reflection=new T.WebGLRenderTarget(1,1,{type,generateMipmaps:true,minFilter:T.LinearMipmapLinearFilter});
-    this.keyboard=new T.WebGLRenderTarget(1,1,{type,samples});
-    this.lidImage=new T.WebGLRenderTarget(1,1,{type,samples,generateMipmaps:true,minFilter:T.LinearMipmapLinearFilter});
+    // Mirrors need depth testing while drawing, but only colour is sampled.
+    this.keyboard=new T.WebGLRenderTarget(1,1,{type,samples,resolveDepthBuffer:false});
+    this.lidImage=new T.WebGLRenderTarget(1,1,{type,samples,resolveDepthBuffer:false,generateMipmaps:true,minFilter:T.LinearMipmapLinearFilter});
     this.lidView=new T.Matrix4();this.crop=new T.Matrix4();this.lidPoint=new T.Vector4();
     this.lidFrustum=new T.Frustum();
     this.black=new T.Color(0);
@@ -282,7 +289,7 @@ export class Lens {
     this.tick=0;
     this.flip=0;
     this.previous=new T.Matrix4();this.current=new T.Matrix4();
-    this.aa=pass(resolve,{history:{value:null},depth:{value:this.main.depthTexture},
+    this.aa=pass(resolve,{nativeSize:this.nativeSize,history:{value:null},depth:{value:this.main.depthTexture},
       accumulate:{value:0},settled:{value:0},toPrevious:{value:new T.Matrix4()},nearClip:{value:0},farClip:{value:0}});
     const small=(type)=>new T.WebGLRenderTarget(1,1,{type,depthBuffer:false});
     this.image=small();
@@ -319,13 +326,25 @@ export class Lens {
       gl_FragColor=vec4(c+(shared+tint)*amount*grit,1.);
     }`,{seed:{value:0},grit:{value:1}});
     this.temp=small(type);this.glow=small(type);this.veil=small(type);this.wide=small(type);
-    this.finish=pass(composite,{hdr:this.hdr,shafts:{value:this.shafts.buffer.texture},aperture:{value:5.8},
+    this.finish=pass(composite,{nativeSize:this.nativeSize,hdr:this.hdr,shafts:{value:this.shafts.buffer.texture},aperture:{value:5.8},
       metered:{value:null},depth:{value:this.main.depthTexture},glow:{value:this.glow.texture},veil:{value:this.veil.texture},
       frustum:{value:new T.Vector2()},outputPixel:{value:new T.Vector2()},nearClip:{value:0},farClip:{value:0},focus:{value:0},club:{value:0},tick:{value:0},spin:{value:0}
     });
     this.quad=new T.Mesh(new T.PlaneGeometry(2,2),this.extract);
     this.quad.frustumCulled=false;
     this.scene.add(this.quad);
+  }
+  // Three leaves the multisample draw buffer bound after resolving it.
+  // A direct render-to-texture target has no separate scratch colour.
+  // Keep its texture and the main depth texture for the lens filters.
+  discardScratch(renderer,target){
+    if(!this.tiled)return;
+    const gl=renderer.getContext();
+    if(target.samples>0&&!renderer.extensions.has('WEBGL_multisampled_render_to_texture')){
+      gl.invalidateFramebuffer(gl.DRAW_FRAMEBUFFER,[gl.COLOR_ATTACHMENT0,gl.DEPTH_ATTACHMENT]);
+    }else if(target!==this.main){
+      gl.invalidateFramebuffer(gl.DRAW_FRAMEBUFFER,[gl.DEPTH_ATTACHMENT]);
+    }
   }
   // A small independent planar reflection only sees the key shapes.
   // The texture follows each key's actual transform during a chord.
@@ -351,7 +370,7 @@ export class Lens {
     rig.scene.background=this.black;
     renderer.setRenderTarget(target);
     renderer.render(rig.scene,m);
-    renderer.setRenderTarget(null);
+    this.discardScratch(renderer,target);
     rig.scene.background=bg;
     u.keyMatrix.value.multiplyMatrices(m.projectionMatrix,m.matrixWorldInverse);
     u.keyImage.value=target.texture;
@@ -392,7 +411,7 @@ export class Lens {
     u.clip.value.set(normal.x,normal.y,normal.z,constant-.02);
     renderer.setRenderTarget(this.lidImage);
     renderer.render(rig.scene,m);
-    renderer.setRenderTarget(null);
+    this.discardScratch(renderer,this.lidImage);
     u.clip.value.set(0,1,0,-.002);
     u.reflecting.value=0;u.reflectionStrength.value=strength;
     if(strength)u.mirror.value=this.reflection.texture;
@@ -422,7 +441,7 @@ export class Lens {
     uniforms.reflectionStrength.value=0;
     renderer.setRenderTarget(target);
     renderer.render(rig.scene,m);
-    renderer.setRenderTarget(null);
+    this.discardScratch(renderer,target);
     uniforms.mirrorMatrix.value.multiplyMatrices(m.projectionMatrix,m.matrixWorldInverse);
     uniforms.mirror.value=target.texture;
     uniforms.reflecting.value=0;
@@ -453,6 +472,7 @@ export class Lens {
     const limit=Math.min(2,Math.sqrt(4400000/(width*height)));
     const scale=Math.max(1,quality*2>=limit*.97?limit:quality*2);
     width=Math.round(width*scale);height=Math.round(height*scale);
+    this.nativeSize.value=width===displayW&&height===displayH;
     rig.surfaces.uniforms.hdr.value=this.hdr.value;
     rig.setSecondary(true);
     try{
@@ -512,6 +532,8 @@ export class Lens {
           material.depthWrite=true;
           renderer.autoClearDepth=true;
         }
+        // The second draw on a camera cut still tests the first draw's depth.
+        if(pass===1)this.discardScratch(renderer,this.main);
         if(recall){
           this.memory.setSize(Math.max(1,width>>1),Math.max(1,height>>1));
           this.remember.uniforms.nearClip.value=camera.near;
@@ -524,12 +546,12 @@ export class Lens {
       this.known=!!recall;
       this.shafts.draw(renderer,rig,camera,displayW,displayH);
     }finally{rig.beams.layers.set(1);}
-    if(this.hdr.value){
-      // Settle at once on a new shot, then follow slowly while it plays.
-      const same=this.lastRig===rig&&this.lastCut===cut;
+    // A paused exposure used to copy the same texel from meter to meter.
+    const same=this.lastRig===rig&&this.lastCut===cut;
+    if(this.hdr.value&&(!same||playing)){
       this.meters.reverse();
       this.meter.uniforms.before.value=this.meters[1].texture;
-      this.meter.uniforms.rate.value=same?(playing?.02:0):1;
+      this.meter.uniforms.rate.value=same?.02:1;
       filter(this.meter,this.main,this.meters[0],0,0);
       this.finish.uniforms.metered.value=this.meters[0].texture;
     }
