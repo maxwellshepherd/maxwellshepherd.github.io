@@ -50,8 +50,8 @@ class SynthBank {
     }
     return pending;
   }
-  // Make at most one new instrument per idle callback. The scheduler
-  // can still build any missing tone immediately if a tab wakes late.
+  // Keep the next bank off the animation thread. Even one idle callback
+  // can run through several frames when making a long stereo patch.
   warm(events){
     // Retain the current and upcoming sounds only. Already scheduled
     // sources hold their own references until the tails finish.
@@ -61,10 +61,48 @@ class SynthBank {
       const kind=key.split(':')[0];
       if(profiles[kind]&&!needed.has(kind))this.sounds.delete(key);
     }
-    const pending=this.pending(events);
-    this.upcoming=pending;
-    if(this.warming||!pending.size)return;
+    this.upcoming=this.pending(events);
+    if(this.warming||!this.upcoming.size)return;
     this.warming=true;
+    if(this.noWorker)return this.warmOnIdle();
+    let worker;
+    const fallback=event=>{
+      event?.preventDefault();
+      worker?.terminate();
+      this.noWorker=true;
+      this.warmOnIdle();
+    };
+    try{
+      worker=new Worker(new URL('./synth-worker.js',import.meta.url),{type:'module'});
+      worker.onerror=worker.onmessageerror=fallback;
+      worker.postMessage({material:this.material});
+    }catch{return fallback();}
+    // One request at a time keeps queued work bounded through shuffles.
+    const next=()=>{
+      for(const [id,e] of this.upcoming){
+        if(this.sounds.has(id)){this.upcoming.delete(id);continue;}
+        const [kind,key]=bankKey(e);
+        worker.postMessage({id,kind,key,voice:!!voiceName(e)});
+        return;
+      }
+      worker.terminate();
+      this.warming=false;
+    };
+    worker.onmessage=({data:{id,channels,rate}})=>{
+      // A shuffle may have replaced the queue. A late result can also
+      // have been filled synchronously by the audio scheduler.
+      if(this.upcoming.delete(id)&&!this.sounds.has(id)){
+        const buffer=this.ctx.createBuffer(channels.length,channels[0].length,rate);
+        channels.forEach((samples,i)=>buffer.getChannelData(i).set(samples));
+        this.sounds.set(id,buffer);
+      }
+      next();
+    };
+    next();
+  }
+  // Some embedded browsers block module workers. The scheduler can
+  // always build a missing tone immediately, even in a sleeping tab.
+  warmOnIdle(){
     const queue=()=>{
       if(window.requestIdleCallback)requestIdleCallback(work,{timeout:120});
       else setTimeout(work,23);

@@ -8,6 +8,7 @@ import {timber} from './timber.js';
 
 export const surface=(hex,metal=0,shine=.25,grain=0,light=0)=>({hex,metal,shine,grain,light});
 export const luminous=(hex,light=1)=>surface(hex,0,0,0,light);
+export const movingShadow=5,fixedShadow=6;
 export const gold=surface(0xefaf50,.91,.87), brass=surface(0xb98a48,.9,.72),
   silver=surface(0xdbe4ed,.96,.89), bronze=surface(0x8a5c39,.85,.69),
   dark=surface(0x1a1a1c,.62,.77), black=surface(0x0b0b0d,.3,.97),
@@ -1258,7 +1259,8 @@ export function surfaces(electronic){
     show:{value:new T.Vector4(0,0,0,0)}};
   const material=new T.ShaderMaterial({uniforms,vertexShader,fragmentShader,side:T.DoubleSide});
   const mapSize=3072;
-  const target=new T.WebGLRenderTarget(mapSize,mapSize);
+  // The blocker search uses only the high and low bytes of distance.
+  const target=new T.WebGLRenderTarget(mapSize,mapSize,{format:T.RGFormat});
   target.depthTexture=new T.DepthTexture(mapSize,mapSize);
   target.depthTexture.compareFunction=T.LessEqualCompare;
   target.depthTexture.minFilter=target.depthTexture.magFilter=T.LinearFilter;
@@ -1280,12 +1282,6 @@ export function surfaces(electronic){
     mat.defaultAttributeValues.wave=[0,0,0,0];
     mat.defaultAttributeValues.press=[0];
     mat.defaultAttributeValues.fillet=[0,0,0,0];
-  }
-  function depthPass(renderer,scene,camera){
-    const background=scene.background,mask=camera.layers.mask;
-    scene.background=null;scene.overrideMaterial=lay;camera.layers.set(0);
-    try{renderer.render(scene,camera);}
-    finally{scene.background=background;scene.overrideMaterial=null;camera.layers.mask=mask;}
   }
   // The key light is parallel, so its map needs to cover only what the lens
   // can see, with whatever stands between that and the lamp included for
@@ -1344,23 +1340,66 @@ export function surfaces(electronic){
     uniforms.lightMatrix.value.multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse);
   }
   const shadowView=new T.Matrix4();
+  let fixed,read,draw;
+  // Across a wide pan the lamp sees exactly the same full-stage grid.
+  // Copy both the packed blockers and the depth buffer so moving pieces
+  // can still pass behind fixed ones, with the same hardware depth test.
+  function wideShadow(renderer,scene){
+    const gl=renderer.getContext();
+    if(!fixed){
+      fixed=new T.WebGLRenderTarget(mapSize,mapSize,{format:T.RGFormat,
+        depthTexture:new T.DepthTexture(mapSize,mapSize)});
+      renderer.setRenderTarget(fixed);
+      // If the extra map won't fit, keep the full live shadow pass.
+      if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE){
+        renderer.setRenderTarget(target);
+        fixed.dispose();
+        fixed=null;
+        renderer.render(scene,cam);
+        return;
+      }
+      read=gl.getParameter(gl.FRAMEBUFFER_BINDING);
+      cam.layers.set(fixedShadow);
+      renderer.render(scene,cam);
+      renderer.setRenderTarget(target);
+      draw=gl.getParameter(gl.FRAMEBUFFER_BINDING);
+    }
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER,read);
+    try{
+      gl.blitFramebuffer(0,0,mapSize,mapSize,0,0,mapSize,mapSize,
+        gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT,gl.NEAREST);
+    }finally{gl.bindFramebuffer(gl.READ_FRAMEBUFFER,draw);}
+    cam.layers.set(movingShadow);
+    scene.background=null;
+    renderer.autoClear=false;
+    renderer.render(scene,cam);
+  }
   function shadowPass(renderer,scene,camera,refining=false){
     aimShadow(camera);
     // Paused samples jitter the eye, but usually land on the same
     // light-space grid. The pose stays fixed during refinement.
     if(refining&&shadowView.equals(uniforms.lightMatrix.value))return;
     shadowView.copy(uniforms.lightMatrix.value);
-    const background=scene.background;
+    const background=scene.background,clear=renderer.autoClear;
     scene.background=noBlocker;
     scene.overrideMaterial=depth;
     renderer.setRenderTarget(target);
-    renderer.render(scene,cam);
-    renderer.setRenderTarget(null);
-    scene.overrideMaterial=null;
-    scene.background=background;
+    try{
+      // The club has few fixed meshes. Only the orchestra benefits from
+      // retaining a second map. Close views need their own finer grid.
+      if(!electronic&&fixed!==null&&camera&&uniforms.closer.value===1&&renderer.isWebGLRenderer){
+        wideShadow(renderer,scene);
+      }else renderer.render(scene,cam);
+    }finally{
+      cam.layers.set(0);
+      renderer.autoClear=clear;
+      renderer.setRenderTarget(null);
+      scene.overrideMaterial=null;
+      scene.background=background;
+    }
   }
   return {
-    material,uniforms,shadowPass,depthPass,
+    material,uniforms,shadowPass,depthMaterial:lay,
     // Capture reflected scenery once. The separate light-space pass
     // tracks the moving mechanisms during playback.
     bake(renderer,scene){
@@ -1438,7 +1477,7 @@ export function surfaces(electronic){
     dispose(){
       uniforms.visibility.value?.dispose();uniforms.bounce.value?.dispose();uniforms.sidelights.value?.dispose();uniforms.polish.value?.dispose();uniforms.woods.value?.dispose();uniforms.surroundings?.value.dispose();
       uniforms.legends.value?.dispose();uniforms.grain.value.dispose();uniforms.veneer.value.dispose();
-      room?.dispose();album?.dispose();target.dispose();material.dispose();depth.dispose();lay.dispose();
+      room?.dispose();album?.dispose();fixed?.dispose();target.dispose();material.dispose();depth.dispose();lay.dispose();
     }
   };
 }

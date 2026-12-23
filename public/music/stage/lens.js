@@ -496,19 +496,22 @@ export class Lens {
       // There is nothing to reflect yet right after a cut. Light the new
       // view once without traced reflections, then use that frame.
       const known=recall&&this.lastRig===rig&&this.lastCut===cut&&this.known;
-      renderer.setRenderTarget(this.main);
-      rig.surfaces.depthPass(renderer,rig.scene,camera);
-      for(let pass=known||!recall?1:0;pass<2;pass++){
+      const first=known||!recall?1:0;
+      for(let pass=first;pass<2;pass++){
         s.memory.value=pass&&recall?this.memory.texture:null;
         s.recall.value=pass&&recall?1:0;
         renderer.setRenderTarget(this.main);
-        // Both passes see exactly the same geometry. Keep the depth buffer
-        // read-only so even a shader with mirror clipping can reject hidden
-        // fragments before running the expensive surface lighting.
-        renderer.autoClearDepth=false;
+        // Only the first pass needs the depth draws. The traced pass on a
+        // cut shares that buffer. Keep it read-only during surface lighting.
+        if(pass===first)rig.prepareDepth();
+        renderer.autoClearDepth=pass===first;
         material.depthWrite=false;
         try{renderer.render(rig.scene,camera);}
-        finally{material.depthWrite=true;renderer.autoClearDepth=true;}
+        finally{
+          if(pass===first)rig.scene.remove(rig.depthGroup);
+          material.depthWrite=true;
+          renderer.autoClearDepth=true;
+        }
         if(recall){
           this.memory.setSize(Math.max(1,width>>1),Math.max(1,height>>1));
           this.remember.uniforms.nearClip.value=camera.near;

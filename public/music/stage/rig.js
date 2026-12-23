@@ -1,5 +1,5 @@
 import * as T from '../vendor/three.module.min.js';
-import {surfaces,veil,randomSource} from './materials.js';
+import {surfaces,veil,randomSource,movingShadow,fixedShadow} from './materials.js';
 
 export const pi=Math.PI, tau=2*pi;
 export const clamp=(x,lo=0,hi=1)=>Math.max(lo,Math.min(hi,x));
@@ -295,11 +295,10 @@ function batchParts(shape,parts,material,surface){
     batch.sync=()=>{
       let moved=false,lit=false,tinted=false;
       for(let i=first;i<count;i++){
-        const o=parts[i],m=o.matrixWorld.elements;
-        for(let j=0;j<16;j++)if(batch.instanceMatrix.array[i*16+j]!==Math.fround(m[j])){
+        const o=parts[i];
+        if(o.transformed){
           batch.setMatrixAt(i,o.matrixWorld);
           moved=true;
-          break;
         }
         const {metal,shine,grain}=o.finish;
         if(surface&&(props.getW(i)!==Math.fround(o.light)||props.getX(i)!==Math.fround(metal)||
@@ -322,6 +321,29 @@ function batchParts(shape,parts,material,surface){
   return batch;
 }
 
+// A keyboard has hundreds of moving parts but only a few keys change
+// pose each frame. Keep the local transform at double precision so even
+// a small move of a parent propagates to everything attached to it.
+function rememberPose(node){
+  const s=node.poseState;
+  node.position.toArray(s,0);
+  node.quaternion.toArray(s,3);
+  node.scale.toArray(s,7);
+}
+function updatePose(node){
+  const s=node.poseState,p=node.position,q=node.quaternion,k=node.scale;
+  const changed=p.x!==s[0]||p.y!==s[1]||p.z!==s[2]||
+    q.x!==s[3]||q.y!==s[4]||q.z!==s[5]||q.w!==s[6]||
+    k.x!==s[7]||k.y!==s[8]||k.z!==s[9];
+  if(changed){
+    rememberPose(node);
+    node.updateMatrix();
+  }
+  node.transformed=changed||node.parent.transformed===true;
+  if(node.transformed)node.matrixWorld.multiplyMatrices(node.parent.matrixWorld,node.matrix);
+  node.matrixWorldNeedsUpdate=false;
+}
+
 export class Rig {
   constructor(electronic){
     this.electronic=electronic;
@@ -333,6 +355,7 @@ export class Rig {
     this.shots=new Map();
     this.tracks=new Map();
     this.movers=[];
+    this.joints=[];
     this.batches=[];
     this.secondary=[];
     this.shells=[];
@@ -371,6 +394,12 @@ export class Rig {
     this.root.traverse(o=>{
       o.dynamic=!!(o.moving||o.parent?.dynamic);
       if(o.moving&&!o.parent.dynamic)this.movers.push(o);
+      if(o.dynamic){
+        o.poseState=new Float64Array(10);
+        rememberPose(o);
+        // Traversal visits each parent before its children.
+        this.joints.push(o);
+      }
       if(!o.shape)return;
       // Shade the wide floor slabs, risers and walls last. Fragments
       // hidden behind the instruments can then fail the early depth test.
@@ -398,11 +427,36 @@ export class Rig {
       }
       if(batch.frustumCulled)boundBatch(batch);
       this.batches.push(batch);
-      if(!material)this.scene.add(batch);
+      if(!material){
+        // Mixed batches, including vibrating wires, stay in the live pass.
+        batch.layers.enable(batch.sync?movingShadow:fixedShadow);
+        this.scene.add(batch);
+      }
     }
     this.surfaces.bake(renderer,this.scene);
     for(const b of this.batches)if(!b.surface){b.layers.set(1);this.scene.add(b);}
     this.dust();
+  }
+  // Submit the depth and colour draws together. Separate render() calls
+  // would resolve the whole multisampled frame once before it has colour.
+  // Both draws use the same vertex data, live instance buffers and bounds.
+  prepareDepth(){
+    if(!this.depthGroup){
+      const group=this.depthGroup=new T.Group();
+      group.renderOrder=-1;
+      for(const b of this.batches){
+        if(!b.surface)continue;
+        const mesh=new T.InstancedMesh(b.geometry,this.surfaces.depthMaterial,0);
+        mesh.count=b.count;
+        mesh.instanceMatrix=b.instanceMatrix;
+        mesh.instanceColor=b.instanceColor;
+        mesh.frustumCulled=b.frustumCulled;
+        mesh.boundingSphere=b.boundingSphere;
+        mesh.matrixAutoUpdate=false;
+        group.add(mesh);
+      }
+    }
+    this.scene.add(this.depthGroup);
   }
   setSecondary(enabled){
     for(const {batch,proxy,original} of this.secondary)batch.geometry=enabled?proxy:original;
@@ -445,7 +499,7 @@ export class Rig {
     const elapsed=source?Math.max(0,time-source.origin):0;
     this.lightTime=reduced?0:elapsed;
     for(const fn of this.animate)fn(time,elapsed,reduced,source);
-    for(const node of this.movers)node.updateMatrixWorld(true);
+    for(const node of this.joints)updatePose(node);
     this.scope?.sync();
     for(const b of this.batches)b.sync?.();
     if(!reduced){
@@ -454,6 +508,7 @@ export class Rig {
     }
   }
   dispose(){
+    if(this.depthGroup)for(const mesh of this.depthGroup.children)mesh.dispose();
     this.scene.traverse(node=>node.geometry?.dispose());
     for(const {proxy} of this.secondary)proxy.dispose();
     this.particles?.material.map.dispose();
