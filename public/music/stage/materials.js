@@ -174,12 +174,16 @@ varying vec4 F;
 uniform sampler2D grain,mirror,veneer,woods;
 uniform float photos;
 uniform mat4 mirrorMatrix;
-uniform float reflecting,reflectionStrength;
+uniform float reflectionStrength;
+#ifdef CAMERA_VIEW
+const float reflecting=0.,probing=0.;
+#else
+uniform float reflecting,probing;
+#endif
 uniform highp sampler2DShadow shadow;
 uniform samplerCube room;
 uniform highp sampler2D nearby;
 uniform vec4 stations[8],hollow;
-uniform float probing;
 uniform mat4 lightMatrix;
 uniform vec3 key;
 uniform vec4 tubes[11];
@@ -393,8 +397,10 @@ vec4 traced(vec3 n,vec3 v,vec3 r,float rough,float far){
   return vec4(0.);
 }
 void main(){
+#ifndef CAMERA_VIEW
   if(reflecting>.5 && dot(clip,vec4(P,1.))<0.)discard;
   if(probing>.5&&P.y>.02&&P.y<hollow.y+1.25*hollow.w&&distance(P.xz,hollow.xz)<hollow.w)discard;
+#endif
   vec3 n=normalize(N),v=normalize(cameraPosition-P);
   if(!gl_FrontFacing)n=-n;
   vec3 groove=vec3(0.);
@@ -1258,6 +1264,10 @@ export function surfaces(electronic){
     tubes:{value:Array.from({length:11},()=>new T.Vector4(0,0,0,0))},tubeHue:{value:Array.from({length:11},()=>new T.Vector3())},
     show:{value:new T.Vector4(0,0,0,0)}};
   const material=new T.ShaderMaterial({uniforms,vertexShader,fragmentShader,side:T.DoubleSide});
+  // The iPad camera draws opaque surfaces in one pass. Compile out
+  // mirror and probe cutouts so hidden fragments can be rejected early.
+  const cameraMaterial=new T.ShaderMaterial({uniforms,vertexShader,fragmentShader,
+    defines:{CAMERA_VIEW:1},side:T.DoubleSide});
   const mapSize=3072;
   // The blocker search uses only the high and low bytes of distance.
   const target=new T.WebGLRenderTarget(mapSize,mapSize,{format:T.RGFormat});
@@ -1278,7 +1288,7 @@ export function surfaces(electronic){
   // sample, however many instruments stand behind one another.
   const lay=new T.ShaderMaterial({uniforms:{viewHeight:uniforms.viewHeight},vertexShader,
     fragmentShader:'void main(){gl_FragColor=vec4(0.);}',side:T.DoubleSide,colorWrite:false});
-  for(const mat of [material,depth,lay]){
+  for(const mat of [material,cameraMaterial,depth,lay]){
     mat.defaultAttributeValues.wave=[0,0,0,0];
     mat.defaultAttributeValues.press=[0];
     mat.defaultAttributeValues.fillet=[0,0,0,0];
@@ -1399,7 +1409,7 @@ export function surfaces(electronic){
     }
   }
   return {
-    material,uniforms,shadowPass,depthMaterial:lay,
+    material,cameraMaterial,uniforms,shadowPass,depthMaterial:lay,
     // Capture reflected scenery once. The separate light-space pass
     // tracks the moving mechanisms during playback.
     bake(renderer,scene){
@@ -1477,7 +1487,7 @@ export function surfaces(electronic){
     dispose(){
       uniforms.visibility.value?.dispose();uniforms.bounce.value?.dispose();uniforms.sidelights.value?.dispose();uniforms.polish.value?.dispose();uniforms.woods.value?.dispose();uniforms.surroundings?.value.dispose();
       uniforms.legends.value?.dispose();uniforms.grain.value.dispose();uniforms.veneer.value.dispose();
-      room?.dispose();album?.dispose();fixed?.dispose();target.dispose();material.dispose();depth.dispose();lay.dispose();
+      room?.dispose();album?.dispose();fixed?.dispose();target.dispose();material.dispose();cameraMaterial.dispose();depth.dispose();lay.dispose();
     }
   };
 }

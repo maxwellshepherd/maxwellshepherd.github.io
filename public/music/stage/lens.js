@@ -262,6 +262,7 @@ function mirrorSize(required,current){
 export class Lens {
   constructor(samples,hdr=false,tiled=false){
     this.tiled=tiled;
+    this.singlePass=false;
     this.nativeSize={value:false};
     this.hdr={value:+hdr};
     const type=hdr?T.HalfFloatType:T.UnsignedByteType;
@@ -511,7 +512,9 @@ export class Lens {
     // The mirror and software path retain the inexpensive beam quads.
     rig.beams.layers.set(4);
     try{
-      const {uniforms:s,material}=rig.surfaces;
+      const {uniforms:s}=rig.surfaces;
+      const material=this.singlePass?rig.surfaces.cameraMaterial:rig.surfaces.material;
+      if(this.singlePass)for(const b of rig.batches)if(b.surface)b.material=material;
       const recall=this.memory&&quality>.72;
       // There is nothing to reflect yet right after a cut. Light the new
       // view once without traced reflections, then use that frame.
@@ -521,14 +524,15 @@ export class Lens {
         s.memory.value=pass&&recall?this.memory.texture:null;
         s.recall.value=pass&&recall?1:0;
         renderer.setRenderTarget(this.main);
-        // Only the first pass needs the depth draws. The traced pass on a
-        // cut shares that buffer. Keep it read-only during surface lighting.
-        if(pass===first)rig.prepareDepth();
+        // The first draw fills depth, either up front or alongside colour.
+        // The traced redraw on a cut reuses that depth in both cases.
+        const prepass=!this.singlePass&&pass===first;
+        if(prepass)rig.prepareDepth();
         renderer.autoClearDepth=pass===first;
-        material.depthWrite=false;
+        material.depthWrite=this.singlePass&&pass===first;
         try{renderer.render(rig.scene,camera);}
         finally{
-          if(pass===first)rig.scene.remove(rig.depthGroup);
+          if(prepass)rig.scene.remove(rig.depthGroup);
           material.depthWrite=true;
           renderer.autoClearDepth=true;
         }
@@ -545,7 +549,10 @@ export class Lens {
       }
       this.known=!!recall;
       this.shafts.draw(renderer,rig,camera,displayW,displayH);
-    }finally{rig.beams.layers.set(1);}
+    }finally{
+      if(this.singlePass)for(const b of rig.batches)if(b.surface)b.material=rig.surfaces.material;
+      rig.beams.layers.set(1);
+    }
     // A paused exposure used to copy the same texel from meter to meter.
     const same=this.lastRig===rig&&this.lastCut===cut;
     if(this.hdr.value&&(!same||playing)){

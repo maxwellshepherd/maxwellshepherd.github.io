@@ -6,6 +6,7 @@ import {hall} from './hall.js';
 import {club} from './club.js';
 import {Lens} from './lens.js';
 import {Director} from './director.js';
+import {StageComparison} from './comparison.js';
 
 const $=id=>document.getElementById(id);
 const reduced=matchMedia('(prefers-reduced-motion: reduce)');
@@ -22,7 +23,7 @@ function frameStats(canvas,lens){
   canvas.after(label);
   const times=[];
   let start,last;
-  return (now,running,reset)=>{
+  return (now,running,reset,comparison)=>{
     if(!running||reset||last===undefined){
       times.length=0;
       start=last=running?now:undefined;
@@ -42,7 +43,8 @@ function frameStats(canvas,lens){
       times.length=0;
       start=now;
     }
-    const text=rate+'\n'+details.join(' · ');
+    const note=reduced.matches?'Reduce Motion · 10 fps limit':comparison?.status;
+    const text=rate+'\n'+details.join(' · ')+(note?'\n'+note:'');
     if(label.textContent!==text)label.textContent=text;
   };
 }
@@ -65,7 +67,9 @@ export class Stage {
       const multi=Math.min(samples,4);
       this.lens=new Lens(multi,!!hdr && hdr.includes(multi),ipad);
     }
-    if(new URL(location.href).searchParams.get('stats')==='1')this.stats=frameStats(canvas,this.lens);
+    const stats=new URL(location.href).searchParams.get('stats');
+    if(stats==='1'||stats==='2')this.stats=frameStats(canvas,this.lens);
+    if(stats==='2'&&this.lens)this.comparison=new StageComparison();
     this.camera=new T.PerspectiveCamera(31,1,.067,107);
     this.camera.layers.enable(1);
     this.visible=true;
@@ -127,6 +131,10 @@ export class Stage {
         this.draw();
       });
       this.director=new Director(this.camera,rig);
+      if(this.comparison){
+        this.comparison.restart();
+        this.director.select('wide',player);
+      }
       $('camera').replaceChildren(new Option('Auto camera','auto'),new Option('Full stage','wide'),
         ...Array.from(rig.shots.keys(),name=>new Option(name,name)));
       this.caption='';
@@ -170,7 +178,9 @@ export class Stage {
     // Nothing moves while the music is paused. Spend a few more frames on
     // the same picture, so soft shadows and edges settle, and then stop.
     this.refined=this.dirty||running?0:this.refined+1;
-    if(this.dirty||!running||still){
+    // The comparison keeps the same full-quality targets and mirrors
+    // throughout both runs, even when a sample takes several seconds.
+    if(this.comparison||this.dirty||!running||still){
       this.frames=0;this.since=ms;
     }else if(++this.frames>=80&&ms-this.since>=1300){
       // Hysteresis avoids resizing whenever a single expensive frame lands.
@@ -215,6 +225,11 @@ export class Stage {
       rig.perform(player,time,still);
     }
     const focus=director.shot.tracks?director.last.distance:0;
+    if(this.comparison){
+      this.comparison.frame(now,running&&!still,reset,width,height,director.mode==='wide'&&!director.manual);
+      // Exercise both shaders while the opening still settles, before play.
+      this.lens.singlePass=!still&&this.comparison.singlePass&&(running||this.refined!==1);
+    }
     if(this.lens)this.lens.draw(renderer,rig,camera,focus,width,height,running&&!still,
       director.shot,this.quality,director.last.aperture,this.refined);
     else{
@@ -223,7 +238,7 @@ export class Stage {
     }
     this.dirty=false;
     this.last=ms;
-    this.stats?.(now,running,reset);
+    this.stats?.(now,running,reset,this.comparison);
     if(running||this.lens&&this.refined<32)this.raf=requestAnimationFrame(this.render);
   }
   cameraMode(){

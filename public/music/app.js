@@ -10,8 +10,9 @@ const fromURL=Number(new URL(location.href).searchParams.get('seed'));
 let seed=Number.isInteger(fromURL) && fromURL>0 && fromURL<=4294967295?fromURL:randomSeed();
 let mode=new URL(location.href).searchParams.get('mode')==='synth'?'synth':'orchestra';
 const modeButtons=[...document.querySelectorAll('#modes button')];
+const stats=new URLSearchParams(location.search).get('stats');
 let stage,stageOn=true,idleTimer;
-try {stageOn=sessionStorage.getItem('view')!=='score';}catch{}
+try {stageOn=stats==='2'||sessionStorage.getItem('view')!=='score';}catch{}
 function setView(on){
   stageOn=on;
   document.body.classList.toggle('theatre',on);
@@ -42,7 +43,7 @@ function link(){
   u.search='';u.hash='';
   if(mode==='synth')u.searchParams.set('mode',mode);
   u.searchParams.set('seed',String(seed));
-  if(new URLSearchParams(location.search).get('stats')==='1')u.searchParams.set('stats','1');
+  if(stats==='1'||stats==='2')u.searchParams.set('stats',stats);
   return u.href;
 }
 function setStream(n,save=true){
