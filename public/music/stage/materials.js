@@ -1268,7 +1268,7 @@ export function surfaces(electronic){
   // mirror and probe cutouts so hidden fragments can be rejected early.
   const cameraMaterial=new T.ShaderMaterial({uniforms,vertexShader,fragmentShader,
     defines:{CAMERA_VIEW:1},side:T.DoubleSide});
-  const mapSize=3072;
+  let mapSize=3072;
   // The blocker search uses only the high and low bytes of distance.
   const target=new T.WebGLRenderTarget(mapSize,mapSize,{format:T.RGFormat});
   target.depthTexture=new T.DepthTexture(mapSize,mapSize);
@@ -1384,7 +1384,16 @@ export function surfaces(electronic){
     renderer.autoClear=false;
     renderer.render(scene,cam);
   }
-  function shadowPass(renderer,scene,camera,refining=false){
+  function shadowPass(renderer,scene,camera,refining=false,size=3072){
+    if(size!==mapSize){
+      // The cached wide shadow and its framebuffer bindings belong to
+      // the old grid. Rebuild both before the next depth blit.
+      fixed?.dispose();
+      fixed=read=draw=undefined;
+      mapSize=size;
+      target.setSize(size,size);
+      refining=false;
+    }
     aimShadow(camera);
     // Paused samples jitter the eye, but usually land on the same
     // light-space grid. The pose stays fixed during refinement.

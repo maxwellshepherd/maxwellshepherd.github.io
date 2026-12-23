@@ -191,6 +191,7 @@ function sweptTube(curve,steps,r,tip){
   }
   tube.dispose();
   const geo=new T.BufferGeometry();
+  geo.sides=sides;
   geo.setAttribute('position',new T.Float32BufferAttribute(pos,3));
   geo.setAttribute('normal',new T.Float32BufferAttribute(normal,3));
   geo.setIndex(index);
@@ -238,6 +239,58 @@ function secondaryGeometry(shape,parts){
   if(kind==='ball')return new T.SphereGeometry(1,radius>.3?16:10,radius>.3?10:7);
   if(kind==='drum')return new T.CylinderGeometry(+q,1,1,radius>2?36:19);
   if(radius<2)return new T.TorusGeometry(1,+q,6,radius>.5?44:26);
+}
+
+// Lower-detail draws use the same finish, transforms and animated parts.
+// For the arched plates and tubes only the index buffer needs to change.
+function reindex(geo,index){
+  const result=new T.BufferGeometry();
+  for(const [name,a] of Object.entries(geo.attributes))result.setAttribute(name,a);
+  result.setIndex(index);
+  return result;
+}
+
+function playbackGeometry(shape,geo,proxy){
+  if(geo.distantIndex)return reindex(geo,geo.distantIndex);
+  if(geo.type==='TubeGeometry'){
+    const {path,tubularSegments,radius,closed}=geo.parameters;
+    return new T.TubeGeometry(path,Math.ceil(tubularSegments/3),radius,4,closed);
+  }
+  if(typeof shape!=='string')return;
+  const [kind,q,steps]=shape.split(':');
+  if(kind==='bend'){
+    // Use every other side and every other station. Include the final
+    // station and both caps, including on a tapered brass tube.
+    const n=+steps,sides=geo.sides;
+    const ring=sides+1,index=[];
+    for(let j=0;j<n;j+=2)for(let i=0;i<sides;i+=2){
+      const a=j*ring+i,b=Math.min(n,j+2)*ring+i;
+      index.push(a,b,a+2,b,b+2,a+2);
+    }
+    for(const end of [0,1]){
+      const center=(n+1)*ring+end*(ring+1);
+      for(let i=0;i<sides;i+=2)index.push(center,center+i+(end?1:3),center+i+(end?3:1));
+    }
+    return reindex(geo,index);
+  }
+  if(kind==='profile')return new T.LatheGeometry(geo.parameters.points,24);
+  if(kind==='band')return new T.TorusGeometry(1,+q,4,10);
+  if(kind==='pin')return new T.CylinderGeometry(+q,1,1,6);
+  if(kind==='bead')return new T.SphereGeometry(1,6,4);
+  if(kind==='wire'){
+    const wire=new T.CylinderGeometry(1,1,1,4,32,true);
+    for(const name of ['wave','press'])wire.setAttribute(name,geo.attributes[name]);
+    return wire;
+  }
+  if(kind==='box'){
+    // Retain the timber grain direction even when bevels are subpixel.
+    const box=new T.BoxGeometry();
+    const fillet=new T.Float32BufferAttribute(new Float32Array(box.attributes.position.count*4),4);
+    for(let i=0;i<fillet.count;i++)fillet.setW(i,.113);
+    box.setAttribute('fillet',fillet);
+    return box;
+  }
+  return proxy;
 }
 
 function tint(o,batch,i){
@@ -426,7 +479,7 @@ export class Rig {
     this.shots.set(name,view);
     return view;
   }
-  build(renderer){
+  build(renderer,adaptive=false){
     // Capture the instruments at rest, with unused strikers retracted.
     for(const pose of this.animate)pose(0,0,true,null);
     this.root.updateMatrixWorld(true);
@@ -465,26 +518,25 @@ export class Rig {
       if(group===background)batch.renderOrder=1;
       if(this.keyShapes?.has(shape))batch.layers.enable(3);
       const proxy=secondaryGeometry(shape,parts);
-      if(proxy){
-        proxy.setAttribute('finish',batch.geometry.attributes.finish);
-        this.secondary.push({batch,proxy,original:batch.geometry});
-        if(batch.frustumCulled){
-          batch.geometry.computeBoundingBox();
-          proxy.computeBoundingBox();
-          batch.geometry.boundingBox.union(proxy.boundingBox);
-        }
-      }
-      // Keep separate draws for alternate geometry, animated vertices,
-      // the keyboard mirror and the pieces drawn behind the instruments.
+      const original=batch.geometry;
+      const small=adaptive?playbackGeometry(shape,original,proxy):undefined;
+      if(small)small.setAttribute('finish',original.attributes.finish);
+      // Batch fixed curves in the same groups at both detail levels.
       if(!proxy&&!material&&!batch.sync&&group===sets&&!batch.layers.isEnabled(3)&&
         batch.geometry.index&&!batch.geometry.attributes.fillet&&!batch.geometry.attributes.wave){
         const key=[batch.instanceMatrix.array,batch.instanceColor.array,batch.geometry.attributes.finish.array].join('/');
         const match=fixed.get(key);
         if(match){
-          match.geometries.push(batch.geometry);
+          match.geometries.push(original);
+          match.reduced.push(small||original);
           continue;
         }
-        fixed.set(key,{batch,geometries:[batch.geometry]});
+        fixed.set(key,{batch,geometries:[original],reduced:[small||original]});
+      }else if(proxy||small){
+        // Keep rounded edges on large parts and all wire facets in close-ups.
+        const preserve=shape==='box'||shape==='wire'||shape==='drum:1.000';
+        proxy?.setAttribute('finish',original.attributes.finish);
+        this.secondary.push({batch,proxy:proxy||original,original,medium:preserve?original:proxy||small,small});
       }
       this.batches.push(batch);
       if(!material){
@@ -493,8 +545,20 @@ export class Rig {
         this.scene.add(batch);
       }
     }
-    for(const {batch,geometries} of fixed.values()){
-      if(geometries.length>1)batch.geometry=joinFixed(geometries);
+    for(const {batch,geometries,reduced} of fixed.values()){
+      const original=batch.geometry=geometries.length>1?joinFixed(geometries):geometries[0];
+      if(reduced.some((g,i)=>g!==geometries[i])){
+        const small=reduced.length>1?joinFixed(reduced):reduced[0];
+        this.secondary.push({batch,proxy:original,original,medium:small,small});
+      }
+    }
+    for(const {batch,original,proxy,small} of this.secondary){
+      if(!batch.frustumCulled)continue;
+      original.computeBoundingBox();
+      for(const g of new Set([proxy,small]))if(g&&g!==original){
+        g.computeBoundingBox();
+        original.boundingBox.union(g.boundingBox);
+      }
     }
     for(const batch of this.batches)if(batch.frustumCulled)boundBatch(batch);
     this.surfaces.bake(renderer,this.scene);
@@ -510,7 +574,7 @@ export class Rig {
       group.renderOrder=-1;
       for(const b of this.batches){
         if(!b.surface)continue;
-        const mesh=new T.InstancedMesh(b.geometry,this.surfaces.depthMaterial,0);
+        const mesh=b.depthMesh=new T.InstancedMesh(b.geometry,this.surfaces.depthMaterial,0);
         mesh.count=b.count;
         mesh.instanceMatrix=b.instanceMatrix;
         mesh.instanceColor=b.instanceColor;
@@ -522,8 +586,14 @@ export class Rig {
     }
     this.scene.add(this.depthGroup);
   }
-  setSecondary(enabled){
-    for(const {batch,proxy,original} of this.secondary)batch.geometry=enabled?proxy:original;
+  setSecondary(enabled,compact=false){
+    for(const {batch,proxy,original,small} of this.secondary)batch.geometry=enabled?(compact&&small||proxy):original;
+  }
+  setDetail(level){
+    for(const {batch,original,medium,small} of this.secondary){
+      batch.geometry=level===2?small:level===1?medium:original;
+      if(batch.depthMesh)batch.depthMesh.geometry=batch.geometry;
+    }
   }
   dust(){
     const rand=randomSource(), n=this.electronic?1570:810;
@@ -574,7 +644,10 @@ export class Rig {
   dispose(){
     if(this.depthGroup)for(const mesh of this.depthGroup.children)mesh.dispose();
     this.scene.traverse(node=>node.geometry?.dispose());
-    for(const {proxy} of this.secondary)proxy.dispose();
+    for(const {proxy,original,small} of this.secondary){
+      if(proxy!==original)proxy.dispose();
+      if(small&&small!==proxy)small.dispose();
+    }
     this.particles?.material.map.dispose();
     this.particles?.material.dispose();
     this.skyline?.material.dispose();

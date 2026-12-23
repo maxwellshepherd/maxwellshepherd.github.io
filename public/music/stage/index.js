@@ -7,6 +7,7 @@ import {club} from './club.js';
 import {Lens} from './lens.js';
 import {Director} from './director.js';
 import {StageComparison} from './comparison.js';
+import {PlaybackQuality} from './playback.js';
 
 const $=id=>document.getElementById(id);
 const reduced=matchMedia('(prefers-reduced-motion: reduce)');
@@ -23,7 +24,7 @@ function frameStats(canvas,lens){
   canvas.after(label);
   const times=[];
   let start,last;
-  return (now,running,reset,comparison)=>{
+  return (now,running,reset,comparison,profile)=>{
     if(!running||reset||last===undefined){
       times.length=0;
       start=last=running?now:undefined;
@@ -35,6 +36,7 @@ function frameStats(canvas,lens){
     const size=lens?.main||canvas;
     const details=[size.width+' × '+size.height,lens?.hdr.value?'HDR':'SDR'];
     if(lens?.main.samples)details.push(lens.main.samples+'× MSAA');
+    else if(profile)details.push('Temporal AA');
     let rate=running?'Measuring…':'Paused';
     if(times.length){
       times.sort((a,b)=>a-b);
@@ -43,7 +45,8 @@ function frameStats(canvas,lens){
       times.length=0;
       start=now;
     }
-    const note=reduced.matches?'Reduce Motion · 10 fps limit':comparison?.status;
+    const note=reduced.matches?'Reduce Motion · 10 fps limit':comparison?.status||
+      (profile?'Target 30 fps · '+(profile.level?'Step '+profile.level:'Native'):'');
     const text=rate+'\n'+details.join(' · ')+(note?'\n'+note:'');
     if(label.textContent!==text)label.textContent=text;
   };
@@ -115,11 +118,12 @@ export class Stage {
       this.mode=mode;
       this.quality=1;
       this.fastWindows=0;
+      if(ipad&&this.lens&&!this.comparison)this.playback=new PlaybackQuality();
       const maps=this.preload(mode);
       const rig=this.rig=new Rig(mode==='synth');
       try{
         (rig.electronic?club:hall)(rig);
-        rig.build(this.renderer);
+        rig.build(this.renderer,!!this.playback);
         // Keep the shared surface program alive across mode switches.
         if(previous)this.renderer.compile(rig.scene,this.camera);
       }finally{previous?.dispose();}
@@ -180,7 +184,7 @@ export class Stage {
     this.refined=this.dirty||running?0:this.refined+1;
     // The comparison keeps the same full-quality targets and mirrors
     // throughout both runs, even when a sample takes several seconds.
-    if(this.comparison||this.dirty||!running||still){
+    if(this.playback||this.comparison||this.dirty||!running||still){
       this.frames=0;this.since=ms;
     }else if(++this.frames>=80&&ms-this.since>=1300){
       // Hysteresis avoids resizing whenever a single expensive frame lands.
@@ -194,18 +198,7 @@ export class Stage {
       if(this.fastWindows>=3){this.quality=Math.min(1,this.quality+.05);this.fastWindows=0;}
       this.frames=0;this.since=ms;
     }
-    // Reduce supersampling first. Keep the canvas at native resolution
-    // on high-DPI displays unless both the pixel and time budgets run out.
-    const pixels=this.lens?5800000:2400000;
-    const scale=Math.min(2,devicePixelRatio,Math.sqrt(pixels/(w*h)))*
-      (this.lens?Math.min(1,this.quality/.78):this.quality);
-    const width=Math.round(w*scale),height=Math.round(h*scale);
-    if(canvas.width!==width||canvas.height!==height)renderer.setSize(width,height,false);
     camera.aspect=w/h;
-    // If the maps arrived before the first frame, their capture already
-    // includes the room. Only build a temporary probe on a slower load.
-    if(!rig.surfaces.uniforms.room.value)rig.surfaces.capture(renderer,rig.scene);
-    rig.surfaces.uniforms.viewHeight.value=height;
     // Sample both clocks together. The animation callback's timestamp
     // can be several refresh intervals old when the GPU is busy.
     const now=performance.now(),audible=player?.now??0;
@@ -216,6 +209,19 @@ export class Stage {
     if(!this.refined)director.frame(player,still,time);
     // The director chooses the lens angle, so this has to come after it.
     camera.updateProjectionMatrix();
+    if(this.playback&&(reset||!running||still))this.playback.reset();
+    const profile=running&&!still?this.playback?.frame(ms,director.shot):undefined;
+    // Reduce supersampling first. Keep the canvas at native resolution
+    // on high-DPI displays unless both the pixel and time budgets run out.
+    const pixels=this.lens?Math.min(5800000,profile?.pixels??Infinity):2400000;
+    const scale=Math.min(2,devicePixelRatio,Math.sqrt(pixels/(w*h)))*
+      (this.lens?Math.min(1,this.quality/.78):this.quality);
+    const width=Math.round(w*scale),height=Math.round(h*scale);
+    if(canvas.width!==width||canvas.height!==height)renderer.setSize(width,height,false);
+    // If the maps arrived before the first frame, their capture already
+    // includes the room. Only build a temporary probe on a slower load.
+    if(!rig.surfaces.uniforms.room.value)rig.surfaces.capture(renderer,rig.scene);
+    rig.surfaces.uniforms.viewHeight.value=height;
     const shot=director.caption(player);
     if(this.caption!==shot){
       $('shot').textContent=this.caption=shot;
@@ -231,14 +237,14 @@ export class Stage {
       this.lens.singlePass=!still&&this.comparison.singlePass&&(running||this.refined!==1);
     }
     if(this.lens)this.lens.draw(renderer,rig,camera,focus,width,height,running&&!still,
-      director.shot,this.quality,director.last.aperture,this.refined);
+      director.shot,this.quality,director.last.aperture,this.refined,profile);
     else{
       rig.surfaces.uniforms.reflectionStrength.value=0;
       renderer.render(rig.scene,camera);
     }
     this.dirty=false;
     this.last=ms;
-    this.stats?.(now,running,reset,this.comparison);
+    this.stats?.(now,running,reset,this.comparison,profile);
     if(running||this.lens&&this.refined<32)this.raf=requestAnimationFrame(this.render);
   }
   cameraMode(){

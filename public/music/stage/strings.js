@@ -91,11 +91,18 @@ function archedPlate(edge,front){
   if(front)outline.holes.push(soundHole(1),soundHole(-1));
   const plane=new T.ShapeGeometry(outline,10);
   const pos=Array.from(plane.attributes.position.array);
-  const index=[],half=new Map();
+  const index=[],distant=[],half=new Map();
   const distance=(a,b)=>(pos[a*3]-pos[b*3])**2+(pos[a*3+1]-pos[b*3+1])**2;
-  function split(a,b,c){
+  function split(a,b,c,coarse=true){
     const ab=distance(a,b),bc=distance(b,c),ca=distance(c,a);
-    if(Math.max(ab,bc,ca)<.025**2){index.push(a,b,c);return;}
+    const longest=Math.max(ab,bc,ca);
+    // Save the same triangulation one refinement level earlier for
+    // distant views. The outline, sound holes and normals stay intact.
+    if(coarse&&longest<.078**2){
+      distant.push(a,b,c);
+      coarse=false;
+    }
+    if(longest<.025**2){index.push(a,b,c);return;}
     if(bc>ab&&bc>=ca)[a,b,c]=[b,c,a];
     else if(ca>ab)[a,b,c]=[c,a,b];
     const key=Math.min(a,b)*1000000+Math.max(a,b);
@@ -105,7 +112,7 @@ function archedPlate(edge,front){
       half.set(key,m);
       pos.push((pos[a*3]+pos[b*3])/2,(pos[a*3+1]+pos[b*3+1])/2,0);
     }
-    split(a,m,c);split(m,b,c);
+    split(a,m,c,coarse);split(m,b,c,coarse);
   }
   const ids=plane.index.array;
   for(let i=0;i<ids.length;i+=3)split(ids[i],ids[i+1],ids[i+2]);
@@ -117,6 +124,7 @@ function archedPlate(edge,front){
   }
   const geo=new T.BufferGeometry();
   geo.setIndex(index);
+  geo.distantIndex=new T.Uint16BufferAttribute(distant,1);
   geo.setAttribute('position',new T.Float32BufferAttribute(pos,3));
   geo.setAttribute('normal',new T.Float32BufferAttribute(normal,3));
   return geo;

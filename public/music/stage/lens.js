@@ -262,6 +262,7 @@ function mirrorSize(required,current){
 export class Lens {
   constructor(samples,hdr=false,tiled=false){
     this.tiled=tiled;
+    this.samples=samples;
     this.singlePass=false;
     this.nativeSize={value:false};
     this.hdr={value:+hdr};
@@ -448,7 +449,7 @@ export class Lens {
     uniforms.reflecting.value=0;
     uniforms.reflectionStrength.value=1;
   }
-  draw(renderer,rig,camera,focus,width,height,playing,cut,quality=1,aperture=5.8,refined=0){
+  draw(renderer,rig,camera,focus,width,height,playing,cut,quality=1,aperture=5.8,refined=0,profile){
     // Turn every sampling pattern a little further each frame, so its
     // noise averages out. A fresh still always starts from the same one.
     this.tick=playing||refined?(this.tick+1)%987:0;
@@ -471,16 +472,28 @@ export class Lens {
     // Avoid reallocating every buffer for a negligible change near the
     // pixel cap. Keep the higher sample density in that case.
     const limit=Math.min(2,Math.sqrt(4400000/(width*height)));
-    const scale=Math.max(1,quality*2>=limit*.97?limit:quality*2);
+    const adaptive=profile?.level>0;
+    const scale=profile?1:Math.max(1,quality*2>=limit*.97?limit:quality*2);
     width=Math.round(width*scale);height=Math.round(height*scale);
     this.nativeSize.value=width===displayW&&height===displayH;
+    const samples=profile?.msaa===false?0:this.samples;
+    if(samples!==this.main.samples){
+      // Rebuild the framebuffer even in a small split view where the
+      // canvas dimensions may stay the same across a sampling change.
+      this.main.dispose();
+      this.main.samples=samples;
+      this.lastRig=null;
+    }
     rig.surfaces.uniforms.hdr.value=this.hdr.value;
     rig.setSecondary(true);
     try{
-      rig.surfaces.shadowPass(renderer,rig.scene,camera,refined>0);
-      if(rig.electronic || quality>.72)this.reflect(renderer,rig,camera,width,height);
+      rig.surfaces.shadowPass(renderer,rig.scene,camera,refined>0,profile?.shadowSize);
+      const floor=profile?(rig.electronic?profile.rooftop:profile.floor):rig.electronic||quality>.72;
+      const lid=profile?profile.lid:quality>.72;
+      if(adaptive&&(floor||lid))rig.setSecondary(true,true);
+      if(floor)this.reflect(renderer,rig,camera,width,height);
       else rig.surfaces.uniforms.reflectionStrength.value=0;
-      if(quality>.72)this.reflectLid(renderer,rig,camera,width,height);
+      if(lid)this.reflectLid(renderer,rig,camera,width,height);
       else rig.surfaces.uniforms.lidShare.value=0;
     }finally{
       rig.setSecondary(false);
@@ -511,18 +524,23 @@ export class Lens {
     };
     // The mirror and software path retain the inexpensive beam quads.
     rig.beams.layers.set(4);
+    const detail=adaptive?(focus?profile.close:profile.wide):0;
+    if(detail)rig.setDetail(detail);
     try{
       const {uniforms:s}=rig.surfaces;
       const material=this.singlePass?rig.surfaces.cameraMaterial:rig.surfaces.material;
       if(this.singlePass)for(const b of rig.batches)if(b.surface)b.material=material;
-      const recall=this.memory&&quality>.72;
+      const recall=this.memory&&(profile?profile.trace:quality>.72);
       // There is nothing to reflect yet right after a cut. Light the new
       // view once without traced reflections, then use that frame.
       const known=recall&&this.lastRig===rig&&this.lastCut===cut&&this.known;
-      const first=known||!recall?1:0;
+      // During adaptive playback seed the reflection history as part of
+      // the cut itself, without paying for a second full-stage draw.
+      const first=known||!recall||profile?1:0;
       for(let pass=first;pass<2;pass++){
-        s.memory.value=pass&&recall?this.memory.texture:null;
-        s.recall.value=pass&&recall?1:0;
+        const trace=pass&&recall&&(known||first===0);
+        s.memory.value=trace?this.memory.texture:null;
+        s.recall.value=trace?1:0;
         renderer.setRenderTarget(this.main);
         // The first draw fills depth, either up front or alongside colour.
         // The traced redraw on a cut reuses that depth in both cases.
@@ -550,6 +568,7 @@ export class Lens {
       this.known=!!recall;
       this.shafts.draw(renderer,rig,camera,displayW,displayH);
     }finally{
+      if(detail)rig.setDetail(0);
       if(this.singlePass)for(const b of rig.batches)if(b.surface)b.material=rig.surfaces.material;
       rig.beams.layers.set(1);
     }
