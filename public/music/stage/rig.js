@@ -257,6 +257,50 @@ function boundBatch(batch){
   batch.boundingBox.getBoundingSphere(batch.boundingSphere??=new T.Sphere());
 }
 
+// Fixed tubes and custom parts can use one index buffer when every
+// copy has the same transform and finish, in the same instance order.
+function joinFixed(geometries){
+  const vertices=geometries.reduce((n,g)=>n+g.attributes.position.count,0);
+  const indices=geometries.reduce((n,g)=>n+g.index.count,0);
+  const pos=new Float32Array(vertices*3),normal=new Float32Array(vertices*3);
+  const index=vertices<65536?new Uint16Array(indices):new Uint32Array(indices);
+  let offset=0,next=0;
+  for(const g of geometries){
+    pos.set(g.attributes.position.array,offset*3);
+    normal.set(g.attributes.normal.array,offset*3);
+    for(const i of g.index.array)index[next++]=offset+i;
+    offset+=g.attributes.position.count;
+  }
+  const geo=new T.BufferGeometry();
+  geo.setAttribute('position',new T.BufferAttribute(pos,3));
+  geo.setAttribute('normal',new T.BufferAttribute(normal,3));
+  geo.setAttribute('finish',geometries[0].attributes.finish);
+  geo.setIndex(new T.BufferAttribute(index,1));
+  return geo;
+}
+
+// Use one contiguous upload per attribute. A culled batch can still have
+// an earlier range pending, which Three clears only after uploading it.
+function uploadRange(attr){
+  let first=Infinity,last=-1;
+  return {
+    mark(i){first=Math.min(first,i);last=Math.max(last,i);},
+    upload(){
+      if(last<0)return false;
+      const start=first*attr.itemSize,end=(last+1)*attr.itemSize;
+      const pending=attr.updateRanges[0];
+      if(pending){
+        const to=Math.max(end,pending.start+pending.count);
+        pending.start=Math.min(start,pending.start);
+        pending.count=to-pending.start;
+      }else attr.addUpdateRange(start,end-start);
+      attr.needsUpdate=true;
+      first=Infinity;last=-1;
+      return true;
+    }
+  };
+}
+
 // Keep the articulated hierarchy for animation and flatten it for the GPU.
 // Fixed instances form a prefix that never needs uploading again.
 function batchParts(shape,parts,material,surface){
@@ -287,35 +331,39 @@ function batchParts(shape,parts,material,surface){
     batch.setMatrixAt(i,o.matrixWorld);
   }
   if(first>=0){
-    const update=attr=>{
-      attr.clearUpdateRanges();
-      attr.addUpdateRange(first*attr.itemSize,(count-first)*attr.itemSize);
-      attr.needsUpdate=true;
-    };
+    const moved=uploadRange(batch.instanceMatrix),tinted=uploadRange(batch.instanceColor),lit=uploadRange(props);
+    const vibrating=wave&&uploadRange(wave),pressed=press&&uploadRange(press);
     batch.sync=()=>{
-      let moved=false,lit=false,tinted=false;
       for(let i=first;i<count;i++){
         const o=parts[i];
         if(o.transformed){
           batch.setMatrixAt(i,o.matrixWorld);
-          moved=true;
+          moved.mark(i);
         }
         const {metal,shine,grain}=o.finish;
         if(surface&&(props.getW(i)!==Math.fround(o.light)||props.getX(i)!==Math.fround(metal)||
           props.getY(i)!==Math.fround(shine)||props.getZ(i)!==Math.fround(grain))){
           props.setXYZW(i,metal,shine,grain,o.light);
-          lit=true;
+          lit.mark(i);
         }
-        if(wave){o.wave.toArray(wave.array,i*4);press.setX(i,o.press);}
-        if(tint(o,batch,i))tinted=true;
+        if(wave){
+          const {x,y,z,w}=o.wave;
+          if(wave.getX(i)!==Math.fround(x)||wave.getY(i)!==Math.fround(y)||
+            wave.getZ(i)!==Math.fround(z)||wave.getW(i)!==Math.fround(w)){
+            wave.setXYZW(i,x,y,z,w);
+            vibrating.mark(i);
+          }
+          if(press.getX(i)!==Math.fround(o.press)){
+            press.setX(i,o.press);
+            pressed.mark(i);
+          }
+        }
+        if(tint(o,batch,i))tinted.mark(i);
       }
-      if(moved){
-        update(batch.instanceMatrix);
-        if(batch.frustumCulled)boundBatch(batch);
-      }
-      if(lit)update(props);
-      if(wave){update(wave);update(press);}
-      if(tinted)update(batch.instanceColor);
+      if(moved.upload()&&batch.frustumCulled)boundBatch(batch);
+      lit.upload();
+      tinted.upload();
+      if(wave){vibrating.upload();pressed.upload();}
     };
   }
   return batch;
@@ -409,6 +457,7 @@ export class Rig {
       if(!group.has(o.shape))group.set(o.shape,[]);
       group.get(o.shape).push(o);
     });
+    const fixed=new Map();
     for(const group of [sets,background])for(const [shape,parts] of group){
       const material=veils.get(shape);
       const batch=batchParts(shape,parts,material||this.surfaces.material,!material);
@@ -425,7 +474,18 @@ export class Rig {
           batch.geometry.boundingBox.union(proxy.boundingBox);
         }
       }
-      if(batch.frustumCulled)boundBatch(batch);
+      // Keep separate draws for alternate geometry, animated vertices,
+      // the keyboard mirror and the pieces drawn behind the instruments.
+      if(!proxy&&!material&&!batch.sync&&group===sets&&!batch.layers.isEnabled(3)&&
+        batch.geometry.index&&!batch.geometry.attributes.fillet&&!batch.geometry.attributes.wave){
+        const key=[batch.instanceMatrix.array,batch.instanceColor.array,batch.geometry.attributes.finish.array].join('/');
+        const match=fixed.get(key);
+        if(match){
+          match.geometries.push(batch.geometry);
+          continue;
+        }
+        fixed.set(key,{batch,geometries:[batch.geometry]});
+      }
       this.batches.push(batch);
       if(!material){
         // Mixed batches, including vibrating wires, stay in the live pass.
@@ -433,6 +493,10 @@ export class Rig {
         this.scene.add(batch);
       }
     }
+    for(const {batch,geometries} of fixed.values()){
+      if(geometries.length>1)batch.geometry=joinFixed(geometries);
+    }
+    for(const batch of this.batches)if(batch.frustumCulled)boundBatch(batch);
     this.surfaces.bake(renderer,this.scene);
     for(const b of this.batches)if(!b.surface){b.layers.set(1);this.scene.add(b);}
     this.dust();
