@@ -1,4 +1,4 @@
-// iPad playback only. The first step draws at native resolution. Each
+// Both stages use the same frame budget. The first step draws at native resolution. Each
 // subsequent budget limits both the displayed image and the 3D pass.
 // Keep the multisampled edges of wires and polished trim as long as possible.
 const budgets=[Infinity,3600,2900,2350,1900,1550,1250,1000,800,640,520,410,320];
@@ -15,10 +15,10 @@ const steps=budgets.map((pixels,level)=>({
 }));
 
 export class PlaybackQuality {
-  constructor(){
-    // Start near one sample per CSS pixel on an 11-inch iPad. Don't
-    // make the opening bars pay for a full-resolution calibration run.
-    this.level=6;
+  constructor(compact=false){
+    // Start desktops at native detail. On touch devices and software
+    // renderers, avoid an expensive calibration run in the opening bars.
+    this.level=compact?6:0;
     this.retryAt=0;
     this.reset();
   }

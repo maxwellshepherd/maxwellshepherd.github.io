@@ -36,7 +36,7 @@ function frameStats(canvas,lens){
     const size=lens?.main||canvas;
     const details=[size.width+' × '+size.height,lens?.hdr.value?'HDR':'SDR'];
     if(lens?.main.samples)details.push(lens.main.samples+'× MSAA');
-    else if(profile)details.push('Temporal AA');
+    else if(profile&&lens)details.push('Temporal AA');
     let rate=running?'Measuring…':'Paused';
     if(times.length){
       times.sort((a,b)=>a-b);
@@ -77,7 +77,7 @@ export class Stage {
     this.camera.layers.enable(1);
     this.visible=true;
     this.active=true;
-    this.quality=1;this.fastWindows=0;this.refined=0;
+    this.refined=0;
     this.render=this.render.bind(this);
     this.draw=this.draw.bind(this);
     this.controls();
@@ -116,9 +116,9 @@ export class Stage {
     if(!this.rig||this.mode!==mode){
       const previous=this.rig;
       this.mode=mode;
-      this.quality=1;
-      this.fastWindows=0;
-      if(ipad&&this.lens&&!this.comparison)this.playback=new PlaybackQuality();
+      // Each stage measures its own workload. Only the fixed-quality
+      // renderer comparison bypasses the playback controller.
+      if(!this.comparison)this.playback=new PlaybackQuality(ipad||!this.lens||matchMedia('(pointer: coarse)').matches);
       const maps=this.preload(mode);
       const rig=this.rig=new Rig(mode==='synth');
       try{
@@ -182,22 +182,6 @@ export class Stage {
     // Nothing moves while the music is paused. Spend a few more frames on
     // the same picture, so soft shadows and edges settle, and then stop.
     this.refined=this.dirty||running?0:this.refined+1;
-    // The comparison keeps the same full-quality targets and mirrors
-    // throughout both runs, even when a sample takes several seconds.
-    if(this.playback||this.comparison||this.dirty||!running||still){
-      this.frames=0;this.since=ms;
-    }else if(++this.frames>=80&&ms-this.since>=1300){
-      // Hysteresis avoids resizing whenever a single expensive frame lands.
-      // Keep the same minimum observation time on 60 and 120 Hz displays.
-      const avg=(ms-this.since)/this.frames;
-      // Keep native pixels and the live mirrors unless the sustained
-      // rate drops below about 33 fps. A steady 60 Hz can recover too.
-      const floor=this.lens&&avg<=30?.8:.65;
-      this.fastWindows=avg<17.5?this.fastWindows+1:0;
-      if(avg>24&&this.quality>floor)this.quality=Math.max(floor,this.quality-.1);
-      if(this.fastWindows>=3){this.quality=Math.min(1,this.quality+.05);this.fastWindows=0;}
-      this.frames=0;this.since=ms;
-    }
     camera.aspect=w/h;
     // Sample both clocks together. The animation callback's timestamp
     // can be several refresh intervals old when the GPU is busy.
@@ -211,11 +195,8 @@ export class Stage {
     camera.updateProjectionMatrix();
     if(this.playback&&(reset||!running||still))this.playback.reset();
     const profile=running&&!still?this.playback?.frame(ms,director.shot):undefined;
-    // Reduce supersampling first. Keep the canvas at native resolution
-    // on high-DPI displays unless both the pixel and time budgets run out.
-    const pixels=this.lens?Math.min(5800000,profile?.pixels??Infinity):2400000;
-    const scale=Math.min(2,devicePixelRatio,Math.sqrt(pixels/(w*h)))*
-      (this.lens?Math.min(1,this.quality/.78):this.quality);
+    const pixels=Math.min(this.lens?5800000:2400000,profile?.pixels??Infinity);
+    const scale=Math.min(2,devicePixelRatio,Math.sqrt(pixels/(w*h)));
     const width=Math.round(w*scale),height=Math.round(h*scale);
     if(canvas.width!==width||canvas.height!==height)renderer.setSize(width,height,false);
     // If the maps arrived before the first frame, their capture already
@@ -237,10 +218,14 @@ export class Stage {
       this.lens.singlePass=!still&&this.comparison.singlePass&&(running||this.refined!==1);
     }
     if(this.lens)this.lens.draw(renderer,rig,camera,focus,width,height,running&&!still,
-      director.shot,this.quality,director.last.aperture,this.refined,profile);
+      director.shot,1,director.last.aperture,this.refined,profile);
     else{
+      // Software WebGL draws directly to the canvas without lens passes.
+      const detail=profile&&(focus?profile.close:profile.wide);
       rig.surfaces.uniforms.reflectionStrength.value=0;
-      renderer.render(rig.scene,camera);
+      if(detail)rig.setDetail(detail);
+      try{renderer.render(rig.scene,camera);}
+      finally{if(detail)rig.setDetail(0);}
     }
     this.dirty=false;
     this.last=ms;
