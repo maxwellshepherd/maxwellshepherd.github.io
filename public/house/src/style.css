@@ -35,3 +35,5 @@ body.touch aside{max-height:calc(100dvh - 84px);z-index:6}
 #fsBtn{display:none;width:44px;padding:0}body.touch #fsBtn:not([hidden]){display:grid;place-items:center}#fsBtn .shrink,#fsBtn[aria-pressed=true] .grow{display:none}#fsBtn[aria-pressed=true] .shrink{display:block}
 #tip.long{white-space:normal;width:min(440px,calc(100vw - 32px));z-index:3}
 @media(max-width:520px){body.touch #bar{max-width:none;gap:6px}body.touch #bar.open{max-width:calc(100vw - 28px)}body.touch #bar>button{padding:.5rem .62rem}body.touch #bar>#fsBtn{padding:0;width:42px}}
+body.touring :is(#touch,#cross,#hint){display:none!important}#tourBtn[aria-pressed=true]{white-space:nowrap}body.touch.touring :is(#planBtn,#roomsBtn){display:none!important}
+@media(max-width:520px){body.touch:not(.touring) #bar:not(.open){max-width:246px}body.touch:not(.touring) #bar:not(.open) #tourBtn{order:9}body.touch:not(.touring) #map{top:calc(116px + env(safe-area-inset-top))}}
