@@ -16,7 +16,7 @@ export function attachControls(house, { pointerLock = !matchMedia('(pointer:coar
     lock() { if (pointerLock && house.mode !== 'orbit') canvas.requestPointerLock?.()?.catch?.(() => {}); }, unlock() { if (C.locked) document.exitPointerLock(); },
     use(x = 0, y = 0) { if (!interact) return null; const a = house.interaction(x, y); if (a) { a.run(); onAction(a); } return a; },
     get canFullscreen() { return !!document.fullscreenEnabled; },
-    async fullscreen(want = !document.fullscreenElement) { if (!want) return document.exitFullscreen?.(); await document.documentElement.requestFullscreen(); await navigator.keyboard?.lock?.([...OWN, 'KeyR', 'KeyM', 'KeyN']).catch(() => {}); },
+    async fullscreen(want = !document.fullscreenElement) { if (!want) return document.exitFullscreen?.(); await document.documentElement.requestFullscreen({ navigationUI: 'hide' }); await navigator.keyboard?.lock?.([...OWN, 'KeyR', 'KeyM', 'KeyN']).catch(() => {}); },
     dispose() { ac.abort(); off(); }
   };
   const clear = () => { for (const k in keys) keys[k] = false; dash = false; }, moving = () => keys.KeyW || keys.ArrowUp || keys.KeyA || keys.KeyS || keys.KeyD, fwd = c => c === 'KeyW' || c === 'ArrowUp';

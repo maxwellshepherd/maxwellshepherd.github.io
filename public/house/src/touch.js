@@ -5,7 +5,7 @@
  *   const touch = attachTouch(house, controls, { root: element, onChange: visible => {} });
  *   touch.visible, touch.show(), touch.hide(), touch.dispose()
  */
-const RADIUS = 58, TAP_MS = 260, TAP_PX = 11, KEY_QUIET = 15000, LOOK = .0046;
+const RADIUS = 58, TAP_MS = 260, TAP_PX = 11, KEY_QUIET = 15000, LOOK = .0062, LOOK_V = .0055;      // radians per pixel of thumb travel, sideways and up / down (screens 800 px wide)
 export function attachTouch(house, controls, { root, start = matchMedia('(pointer:coarse)').matches, onChange = () => {} } = {}) {
   root.innerHTML = '<div class="t-stick"><i></i></div><div class="t-btns"><button class="t-use" tabindex="-1" hidden></button><button class="t-a" tabindex="-1" aria-label="Jump"></button><button class="t-b" tabindex="-1" aria-label="Down"></button></div>';
   const canvas = house.renderer.domElement, stick = root.querySelector('.t-stick'), knob = stick.firstElementChild, use = root.querySelector('.t-use'), a = root.querySelector('.t-a'), b = root.querySelector('.t-b');
@@ -27,7 +27,7 @@ export function attachTouch(house, controls, { root, start = matchMedia('(pointe
     const left = T.visible && e.clientX < innerWidth * .42 && ![...P.values()].some(p => p.kind === 'move'), p = { kind: left ? 'move' : 'look', x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, t: performance.now(), d: 0 }; P.set(e.pointerId, p);
     if (left) { stick.classList.add('on'); stick.style.left = p.x0 + 'px'; stick.style.top = p.y0 + 'px'; }
   });
-  const drag = e => { const p = P.get(e.pointerId); if (!p) return; const dx = e.clientX - p.x, dy = e.clientY - p.y; p.x = e.clientX; p.y = e.clientY; p.d = Math.max(p.d, Math.hypot(p.x - p.x0, p.y - p.y0)); if (!controls.enabled || !walking()) return; if (p.kind === 'move') steer(p, p.x, p.y); else if (p.d > 3) { const s = LOOK * Math.min(1.5, Math.max(.7, 800 / Math.max(innerWidth, 1))); house.look(dx * s, dy * s); } };
+  const drag = e => { const p = P.get(e.pointerId); if (!p) return; const dx = e.clientX - p.x, dy = e.clientY - p.y; p.x = e.clientX; p.y = e.clientY; p.d = Math.max(p.d, Math.hypot(p.x - p.x0, p.y - p.y0)); if (!controls.enabled || !walking()) return; if (p.kind === 'move') steer(p, p.x, p.y); else if (p.d > 3) { const s = Math.min(1.5, Math.max(.7, 800 / Math.max(innerWidth, 1))); house.look(dx * LOOK * s, dy * LOOK_V * s); } };
   const end = e => {
     const p = P.get(e.pointerId); if (!p) return; P.delete(e.pointerId);
     if (p.kind === 'move') { controls.move[0] = controls.move[2] = 0; controls.run = false; knob.style.transform = ''; stick.classList.remove('on', 'run'); stick.style.left = stick.style.top = ''; }

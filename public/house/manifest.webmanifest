@@ -1,0 +1,25 @@
+{
+ "name": "Carolina Surf: walk the house",
+ "short_name": "Carolina Surf",
+ "start_url": "./",
+ "scope": "./",
+ "display": "fullscreen",
+ "display_override": [
+  "fullscreen",
+  "standalone"
+ ],
+ "background_color": "#55748a",
+ "theme_color": "#0d6f7c",
+ "icons": [
+  {
+   "src": "assets/icon192.png",
+   "sizes": "192x192",
+   "type": "image/png"
+  },
+  {
+   "src": "assets/icon512.png",
+   "sizes": "512x512",
+   "type": "image/png"
+  }
+ ]
+}

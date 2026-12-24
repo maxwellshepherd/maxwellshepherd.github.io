@@ -9,7 +9,7 @@ export const TUNE = {
   /** seconds to ease between inside and outside (time constant) */ ease: .38,
   /** loudness of each floor */ surface: { hard: 1, carpet: .75, tile: .7, deck: 1.05, stone: .9, sand: .8 },
 };
-const SURFACE = [null, 'hard', 'carpet', 'tile', 'deck', 'stone', 'sand'], NIGHT = { day: 0, sunrise: .7, dusk: .3, night: 1 }, GULLS = { day: 1, sunrise: 1, dusk: 1 };
+const SURFACE = [null, 'hard', 'carpet', 'tile', 'deck', 'stone', 'sand'], NIGHT = { day: 0, sunrise: .7, sunset: .3, night: 1 }, GULLS = { day: 1, sunrise: 1, sunset: 1 };
 /** metres from one step to the next at a speed in m/s: comes to 1.6 steps a second crouched, 2.3 walking, 3 running */
 export const stride = v => v / (1.08 + .27 * v);
 
