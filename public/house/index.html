@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Carolina Surf: walk the house</title>
+<meta name="description" content="Walk through Carolina Surf, a 22-bedroom oceanfront house in Kill Devil Hills, in your browser.">
+<meta property="og:title" content="Carolina Surf: walk the house">
+<meta property="og:description" content="Every room, the pool, the decks and the beach, in 3D in your browser.">
+<meta property="og:image" content="assets/poster.jpg">
+<meta name="theme-color" content="#0d6f7c">
+<link rel="icon" href="data:,">
+<link rel="preload" as="image" href="assets/poster.jpg">
+<link rel="stylesheet" href="src/style.css">
+<script type="importmap">{"imports":{"three":"./vendor/three/three.module.js","three/addons/":"./vendor/addons/","three-mesh-bvh":"./vendor/three-mesh-bvh.js"}}</script>
+</head>
+<body>
+<canvas id="view" tabindex="0" aria-label="3D view of the house"></canvas>
+<div id="cross" hidden></div>
+<div id="hint" role="status" hidden></div>
+<header id="place" hidden><strong id="roomName"></strong><span id="floorName"></span></header>
+<nav id="bar" hidden aria-label="View controls">
+  <div class="seg" id="modes"><button data-mode="walk">Walk</button><button data-mode="fly">Fly</button><button data-mode="orbit">Dollhouse</button></div>
+  <div class="seg" id="times"><button data-time="sunrise">Sunrise</button><button data-time="day">Day</button><button data-time="dusk">Dusk</button><button data-time="night">Night</button></div>
+  <button id="planBtn" aria-pressed="false" aria-controls="map">Plan</button>
+  <button id="roomsBtn" aria-expanded="false" aria-controls="rooms">Rooms</button>
+  <button id="fullBtn" aria-pressed="false" hidden>Full screen</button>
+  <button id="helpBtn" aria-expanded="false" aria-controls="help">Controls</button>
+  <button id="menuBtn" aria-expanded="false">Menu</button>
+</nav>
+<aside id="rooms" hidden aria-label="Go to a room"><input id="filter" type="search" placeholder="Find a room" aria-label="Find a room"><div id="list"></div></aside>
+<aside id="help" hidden>
+  <dl class="for-touch">
+    <dt>Left thumb</dt><dd>Touch and drag to walk. Push further out to run</dd>
+    <dt>Right thumb</dt><dd>Drag to look around</dd>
+    <dt>Down button</dt><dd>Crouch, tap again to stand</dd>
+    <dt>Tap</dt><dd>Doors, elevator, TVs, lights, fireplace, seats</dd>
+    <dt>Dollhouse</dt><dd>Drag to turn, pinch to zoom</dd>
+    <dt>Keyboard</dt><dd>With a keyboard attached: W A S D, E to use. The on-screen buttons hide by themselves</dd>
+  </dl>
+  <dl class="for-keys">
+    <dt>Click the view</dt><dd>Look around with the mouse (T or Esc releases it)</dd>
+    <dt>W A S D / arrows</dt><dd>Move. Ctrl sprints: tap it while walking and keep going (double-tapping W works too)</dd>
+    <dt>E or click</dt><dd>Doors, elevator, TVs, lights, fireplace, seats</dd>
+    <dt>Shift</dt><dd>Crouch</dd>
+    <dt>Space</dt><dd>Jump</dd>
+    <dt>F</dt><dd>Fly: Space goes up, Shift goes down, Ctrl for speed</dd>
+    <dt>L</dt><dd>Lights in this room</dd>
+    <dt>M</dt><dd>Show or hide the plan. Click it to jump there</dd>
+    <dt>Dollhouse</dt><dd>Drag to turn, right-drag to pan, wheel to zoom</dd>
+  </dl>
+  <label><input type="checkbox" id="autoDoors" checked> Doors open as you approach</label>
+  <label>Brightness <input type="range" id="bright" min="-1" max="1" step=".05" value="-.5"></label>
+  <label><input type="checkbox" id="sound" checked> Sound</label>
+  <label>Volume <input type="range" id="volume" min="0" max="1" step=".02" value=".5"></label>
+  <label>Look <select id="look"><option value="natural">Natural (fuller shadows)</option><option value="classic">Classic (bright, like the photos)</option></select></label>
+  <label>Quality <select id="quality"><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select></label>
+</aside>
+<div id="slice" class="seg" hidden aria-label="Cut the house open"><button data-cut="">Whole house</button><button data-cut="3">Third</button><button data-cut="2">Second</button><button data-cut="1">First</button><button data-cut="0">Ground</button></div>
+<div id="lift" class="seg" hidden aria-label="Elevator"><button data-lift="0">Ground</button><button data-lift="1">1</button><button data-lift="2">2</button><button data-lift="3">3</button></div>
+<canvas id="map" hidden width="1040" height="300" aria-label="Floor plan. Click to jump to a spot"></canvas>
+<div id="touch" hidden></div>
+<div id="tip" hidden>Click to look around, W A S D to walk</div>
+<section id="intro">
+  <img class="shot" src="assets/poster.jpg" alt="">
+  <img class="shot inside" src="assets/poster_in.jpg" alt="" onload="this.classList.add('on')">
+  <div>
+    <h1>Carolina Surf</h1>
+    <p>1303 S Virginia Dare Trail, Kill Devil Hills</p>
+    <div id="prog"><i></i></div>
+    <p id="msg" role="status"></p>
+  </div>
+</section>
+<script type="module" src="src/ui.js"></script>
+</body>
+</html>

@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Shell hunt: an example built on the house</title><link rel="icon" href="data:,">
+<script type="importmap">{"imports":{"three":"../vendor/three/three.module.js","three/addons/":"../vendor/addons/","three-mesh-bvh":"../vendor/three-mesh-bvh.js"}}</script>
+<style>body{margin:0;overflow:hidden;background:#b9c9d3;font:16px system-ui,"Segoe UI",sans-serif;color:#17232b}canvas{position:fixed;inset:0;width:100%;height:100%;outline:0;touch-action:none}#card{position:fixed;left:16px;top:16px;max-width:330px;background:rgba(250,248,243,.94);padding:14px 16px;border-radius:8px}#card p{margin:.35rem 0 0}</style>
+</head>
+<body>
+<canvas id="c" tabindex="0"></canvas><div id="card" role="status"><strong id="t">Loading the house</strong><p id="p"></p></div>
+<script type="module">
+// Everything here uses the public API only. Copy this file as a starting point.
+import { CarolinaSurf, THREE } from '../src/house.js';
+import { attachControls } from '../src/controls.js';
+const t = document.getElementById('t'), p = document.getElementById('p');
+const house = window.house = await CarolinaSurf.create({ canvas: document.getElementById('c'), assets: '../assets/', time: 'day', quality: new URLSearchParams(location.search).get('quality') || 'medium', onProgress: f => { p.textContent = Math.round(f * 100) + '%'; } });
+addEventListener('resize', () => house.resize());
+
+// 1. a small scallop shell, instanced by cloning
+const shape = new THREE.Shape(); shape.moveTo(0, 0); for (let i = 0; i <= 10; i++) { const a = Math.PI * (.12 + .76 * i / 10), r = .1 * (1 + .05 * (i % 2)); shape.lineTo(Math.cos(a) * r, Math.sin(a) * r); }
+const shell = new THREE.Mesh(new THREE.ExtrudeGeometry(shape, { depth: .012, bevelSize: .008, bevelThickness: .012, bevelSegments: 3 }), new THREE.MeshStandardMaterial({ color: 0xff9d7a, roughness: .35, emissive: 0xff7a50, emissiveIntensity: .35 }));
+
+// 2. hide one near a seat or bed in several rooms, using the semantic data
+const rooms = ['GS', 'GR', 'TH', 'FR', 'SR', 'GT'], left = new Map();
+for (const id of rooms) { const r = house.rooms[id], seat = r.seats[Math.floor(r.seats.length / 2)], at = seat ? seat.position : r.spawn.position; const m = shell.clone(); m.position.set(at[0], at[1] + (seat ? .16 : 1), at[2]); house.scene.add(m); left.set(id, m); }
+
+// 3. react to rooms and to the frame loop
+const tell = () => { t.textContent = left.size ? `${rooms.length - left.size} of ${rooms.length} shells found` : 'All shells found'; const n = left.keys().next().value; p.textContent = left.size ? `Next: look in the ${house.rooms[n].label}. Walk up to a shell to pick it up.` : 'The TV in the great room just came on.'; };
+house.onUpdate((dt, time) => { for (const [id, m] of left) { m.rotation.y = time * 1.5; if (m.position.distanceTo(house.camera.position) < 1.5) { house.scene.remove(m); left.delete(id); tell(); if (!left.size) for (const s of house.screens.values()) if (s.room === 'GT') house.setScreen(s.name, true); } } });
+house.addEventListener('roomchange', e => { if (left.has(e.room)) p.textContent = `You are in the ${e.info.label}. It's in here.`; });
+
+attachControls(house); house.teleport('GS'); tell(); house.start(); document.body.dataset.ready = '1';
+</script>
+</body>
+</html>
