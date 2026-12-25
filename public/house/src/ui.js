@@ -7,12 +7,15 @@ const $ = q => document.querySelector(q), $$ = q => [...document.querySelectorAl
 const Q = new URLSearchParams(location.search), touch = matchMedia('(pointer:coarse)').matches, canvas = $('#view');
 function guessQuality() { // phones and data-saver get the light version; integrated graphics the middle one
   if (touch || navigator.connection?.saveData) return 'low'; const g = document.createElement('canvas').getContext('webgl2'); if (!g) return 'low'; const e = g.getExtension('WEBGL_debug_renderer_info'), n = String(g.getParameter(e ? e.UNMASKED_RENDERER_WEBGL : g.RENDERER)); g.getExtension('WEBGL_lose_context')?.loseContext(); return /Intel|UHD|Iris|SwiftShader|llvmpipe|Mali|Adreno|Radeon\(TM\) Graphics/i.test(n) ? 'medium' : 'high'; }
-const quality = Q.get('quality') || localStorage.getItem('cs-quality') || guessQuality();
-$('#quality').value = quality;
+const chosen = Q.get('quality') || localStorage.getItem('cs-quality') || 'auto', auto = !/^(low|medium|high)$/.test(chosen), quality = auto ? guessQuality() : chosen;
+$('#quality').value = auto ? 'auto' : chosen;
+// Automatic starts light where the light version was guessed, and adds sharpness and effects while the frame rate holds. If the browser gave up last time (out of memory), it stops one step earlier for a week
+const climb = auto && quality === 'low', store = (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch {} }, read = k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
+let lost = false; { const died = read('cs-level'); if (died > 0) store('cs-top', JSON.stringify([died - 1, Date.now() + 6048e5])); store('cs-level'); } const top_ = read('cs-top'), climbMax = top_?.[1] > Date.now() ? top_[0] : Infinity;
 const FLOORS = ['Ground floor', 'First floor', 'Second floor', 'Third floor'];
 let house;
 try {
-  house = await CarolinaSurf.create({ canvas, quality, time: Q.get('time') || 'day', adaptive: !Q.has('noui'), onProgress: (p, l) => { $('#prog i').style.width = (p * 100).toFixed(1) + '%'; $('#msg').textContent = p < 1 ? l : ''; } });
+  house = await CarolinaSurf.create({ canvas, quality, time: Q.get('time') || 'day', adaptive: !Q.has('noui'), climb, climbMax, onProgress: (p, l) => { $('#prog i').style.width = (p * 100).toFixed(1) + '%'; $('#msg').textContent = p < 1 ? l : ''; } });
 } catch (e) {
   console.error(e); const gl2 = document.createElement('canvas').getContext('webgl2'); $('#prog').hidden = true; $('#msg').textContent = location.protocol === 'file:' ? 'Open this page through a small web server: run start_viewer.bat (Windows) or serve.py, then use the address it prints.' : gl2 ? `The house files did not load (${e.message}). Check your connection and reload.` : 'This browser has 3D graphics (WebGL 2) turned off or does not support it. Try a current version of Chrome, Edge, Firefox or Safari.'; throw e;
 }
@@ -20,7 +23,9 @@ window.house = house; window.THREE = THREE;
 if (Q.get('room')) house.teleport(Q.get('room')); if (Q.get('pos')) { const [x, y, z, yaw = 0, pitch = 0] = Q.get('pos').split(',').map(Number); house.teleport({ position: [x, y, z], yaw, pitch }); }
 if (Q.get('mode')) house.setMode(Q.get('mode'));
 addEventListener('resize', () => house.resize());
-house.addEventListener('contextlost', () => { if (confirm('The graphics driver stopped the 3D view. Reload it?')) location.reload(); });
+if (house.detail && $('#qnow')) { const note = () => { if (climb && !lost) store('cs-level', document.hidden || house.level < 1 ? null : house.level); }, show = () => { const d = house.detail, n = v => +v.toFixed(2), fx = [d.shadows && 'contact shadows', d.glow && 'glow', d.reflections && 'floor reflections'].filter(Boolean); $('#qnow').textContent = `Drawing now at ${n(d.ratio)}x (screen ${n(d.screen)}x)${fx.length ? ', with ' + fx.join(', ') : ''}`; note(); };
+  house.addEventListener('detail', show); show(); document.addEventListener('visibilitychange', note); addEventListener('pagehide', () => { if (!lost) store('cs-level'); }); }
+house.addEventListener('contextlost', () => { lost = true; if (confirm('The graphics driver stopped the 3D view. Reload it?')) location.reload(); });
 
 // ---------------------------------------------------------------- start
 let started = false; const uncover = () => { const i = $('#intro'); if (i) { i.classList.add('out'); setTimeout(() => i.remove(), 1100); } };
@@ -60,7 +65,7 @@ const list = $('#list'); const groups = [['Outside', Object.entries(house.manife
 for (const [h, items] of groups) { const s = document.createElement('section'); s.innerHTML = `<h2>${h}</h2>`; for (const [k, l] of items) { const b = document.createElement('button'); b.textContent = l; b.dataset.go = k; b.onclick = () => { house.teleport(k); panel(null); canvas.focus(); }; s.append(b); } list.append(s); }
 $('#filter').oninput = e => { const q = e.target.value.toLowerCase(); for (const s of list.children) { let any = false; for (const b of s.querySelectorAll('button')) { const m = b.textContent.toLowerCase().includes(q); b.hidden = !m; any ||= m; } s.hidden = !any; } };
 { const pick = v => { const k = v === 'classic' ? v : 'natural'; $('#look').value = k; if (house.lookName !== k) house.setLook(k); return k; }; pick(Q.get('look') || localStorage.getItem('cs-look')); $('#look').onchange = e => localStorage.setItem('cs-look', pick(e.target.value)); }
-$('#autoDoors').onchange = e => { house.autoDoors = e.target.checked; }; $('#bright').oninput = e => { house.exposureBias = 2 ** +e.target.value; }; $('#quality').onchange = e => { localStorage.setItem('cs-quality', e.target.value); const u = new URL(location); u.searchParams.delete('quality'); location.href = u; };
+$('#autoDoors').onchange = e => { house.autoDoors = e.target.checked; }; $('#bright').oninput = e => { house.exposureBias = 2 ** +e.target.value; }; $('#quality').onchange = e => { store('cs-quality', e.target.value === 'auto' ? null : e.target.value); const u = new URL(location); u.searchParams.delete('quality'); location.href = u; };
 
 // ---------------------------------------------------------------- plan
 const map = $('#map'), mc = map.getContext('2d'); const M = { x0: -4, z0: -10.4, s: 24.5 }; let mapFloor = 0;

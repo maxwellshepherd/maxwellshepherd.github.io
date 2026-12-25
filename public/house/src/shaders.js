@@ -111,7 +111,7 @@ export const BULB_SHEEN = `{ vec3 wn=inverseTransformDirection(normal,viewMatrix
 export const PLANAR_LOOKUP = `
 if(uPl.x>.5 && abs(vWP.y-uPl.y)<.05){ vec4 pc=uPlM*vec4(vWP.x,uPl.y,vWP.z,1.); vec2 pu=pc.xy/pc.w; vec3 nw=inverseTransformDirection(normal,viewMatrix); pu+=nw.xz*.035;
  float ro=clamp(material.roughness,.05,1.), lod=clamp(2.1+ro*6.4,0.,6.5); vec2 st=vec2(.004,.030)*ro; vec3 q=vec3(0.); float tw=0.; for(int i=-3;i<=3;i++){ float k=float(i)/3., w=exp(-k*k*1.6); vec2 c=pu+st*vec2((mod(float(i+4),2.)<.5?1.:-1.)*(1.-.5*abs(k))*3.2,k*3.); q+=w*textureLod(tPl,clamp(c,.002,.998),lod).rgb; tw+=w; } q/=tw;
- vec2 e=smoothstep(vec2(0.),vec2(.10,.03),pu)*smoothstep(vec2(0.),vec2(.10,.03),1.-pu); occW=mix(1.,mix(.16,1.,smoothstep(.04,.34,dot(textureLod(tPl,clamp(pu,.002,.998),5.6).rgb,vec3(.33)))),clamp(e.x*e.y,0.,1.));
+ vec2 e=smoothstep(vec2(0.),vec2(.10,.03),pu)*smoothstep(vec2(0.),vec2(.10,.03),1.-pu); e.x*=uPl.x*2.-1.; occW=mix(1.,mix(.16,1.,smoothstep(.04,.34,dot(textureLod(tPl,clamp(pu,.002,.998),5.6).rgb,vec3(.33)))),clamp(e.x*e.y,0.,1.));
  radiance=mix(radiance,min(q,vec3(6.)),clamp(e.x*e.y,0.,1.)); }
 `;
 // CustomToneMapping: hue-preserving shoulder (white paint lands near sRGB 240, highlights roll off to white) with a light contrast curve

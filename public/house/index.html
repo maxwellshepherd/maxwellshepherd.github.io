@@ -63,7 +63,8 @@
   <label><input type="checkbox" id="sound" checked> Sound</label>
   <label>Volume <input type="range" id="volume" min="0" max="1" step=".02" value=".5"></label>
   <label>Look <select id="look"><option value="natural">Natural (fuller shadows)</option><option value="classic">Classic (bright, like the photos)</option></select></label>
-  <label>Quality <select id="quality"><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select></label>
+  <label>Quality <select id="quality"><option value="auto">Automatic</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select></label>
+  <p id="qnow"></p>
 </aside>
 <div id="slice" class="seg" hidden aria-label="Cut the house open"><button data-cut="">Whole house</button><button data-cut="3">Third</button><button data-cut="2">Second</button><button data-cut="1">First</button><button data-cut="0">Ground</button></div>
 <div id="lift" class="seg" hidden aria-label="Elevator"><button data-lift="0">Ground</button><button data-lift="1">1</button><button data-lift="2">2</button><button data-lift="3">3</button></div>
