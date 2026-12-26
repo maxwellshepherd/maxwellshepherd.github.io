@@ -11,7 +11,7 @@ vec3 skyColor(vec3 d, float disc){
   if(uDay>0.){
     float a=atan(d.z,d.x), s=atan(uSunDir.z,uSunDir.x); vec2 uv=vec2(fract(.5+(a-s)/6.2831853), .5+asin(clamp(max(d.y,.004),-1.,1.))/3.14159265);
     vec3 t=textureLod(tSky,uv,0.).rgb*3.; float gl=dot(t,vec3(.2126,.7152,.0722)); t=max(gl+(t-gl)*1.50,0.)*mix(.95,.66,smoothstep(.08,.65,el)); float mg=max(dot(d,uSunDir),0.); t*=mix(mix(vec3(.50,.565,.70),vec3(.42,.51,.80),smoothstep(.02,.45,el)),vec3(.47,.56,.68),pow(mg,5.)*.85); c+=uDay*t;      // clear north-east summer sky: deeper blue than the scan
-    c=mix(c,uDay*vec3(.80,.86,.94)*(.75+.5*mg),cirrus(d,el)*.62);      // thin high cloud
+    c=mix(c,uDay*vec3(.80,.86,.94)*(.75+.5*mg),cirrus(d,el)*.62); c=mix(c,uDay*vec3(.80,.83,.87)*(.62+.30*smoothstep(.0,.6,el)),clamp(uCloud-1.6,0.,1.)*.96);      // thin high cloud; above 1.6 a closed grey sky
     float m=max(dot(d,uSunDir),0.); c+=uDay*disc*(vec3(1.,.9,.72)*40.*smoothstep(.99988,.99996,m)+vec3(1.,.85,.6)*.5*pow(m,900.));
   }
   if(uDusk>0.){
@@ -22,9 +22,9 @@ vec3 skyColor(vec3 d, float disc){
     c+=uDusk*(r*mix(.92,1.25,uRise)*.62+disc*vec3(1.,.72,.40)*26.*smoothstep(.99985,.99995,m));
   }
   if(uNight>0.){
-    vec3 g=mix(vec3(.049,.046,.043),vec3(.013,.015,.020),smoothstep(0.,.5,el)); vec2 cp=d.xz/(d.y+.14)*1.1+uTime*.0012; vec2 cq=mat2(.8,.6,-.6,.8)*cp+.22*vec2(sin(cp.y*1.9+1.),sin(cp.x*1.6+2.))+7.; float cl=smoothstep(.36,.72,fbm(cq)+.055*(vn(mat2(.6,.8,-.8,.6)*cq*17.)-.5)+.035*(vn(cq*36.)-.5)), mo=pow(max(dot(d,uSunDir),0.),6.); g+=mix(vec3(.043,.041,.039),vec3(.140,.138,.134),mo)*cl*(.62+.38*fbm(cq*2.6+3.))*smoothstep(-.02,.2,el);
+    vec3 g=mix(vec3(.049,.046,.043),vec3(.013,.015,.020),smoothstep(0.,.5,el)); vec2 cp=d.xz/(d.y+.14)*1.1+uTime*.0012; vec2 cq=mat2(.8,.6,-.6,.8)*cp+.22*vec2(sin(cp.y*1.9+1.),sin(cp.x*1.6+2.))+7.; float cl=smoothstep(.12,.98,fbm(cq)+.055*(vn(mat2(.6,.8,-.8,.6)*cq*17.)-.5)+.035*(vn(cq*36.)-.5)), mo=pow(max(dot(d,uSunDir),0.),6.); g+=mix(vec3(.043,.041,.039),vec3(.140,.138,.134),mo)*cl*min(uCloud,1.)*(.74+.26*fbm(cq*2.6+3.))*smoothstep(-.02,.2,el); g+=vec3(.060,.046,.024)*exp(-max(el,0.)*9.)*smoothstep(-.3,.9,d.x)*min(uCloud,1.);      // glow of the town across the bay under the clouds
     vec3 q=floor(d*150.), fq=d*150.-q-.5; float r=h31(q); vec3 off=(vec3(h31(q+7.),h31(q+13.),h31(q+29.))-.5)*.6; float st=smoothstep(.9965,1.,r)*step(cl,.02)*smoothstep(.20,.05,length(fq-off))*step(.02,d.y)*1.6*pow(1.-smoothstep(.0,.16,cl),3.); g+=disc*st*vec3(.8,.9,1.)*.8*(.7+.3*sin(uTime*2.+r*900.));
-    float m=max(dot(d,uSunDir),0.); g+=disc*(vec3(1.,.97,.9)*3.*smoothstep(.99990,.99994,m)+vec3(.25,.3,.4)*.10*pow(m,350.)); c+=uNight*g;
+    float m=max(dot(d,uSunDir),0.); g+=disc*(vec3(1.,.97,.9)*3.*smoothstep(.99990,.99994,m)+vec3(.25,.3,.4)*.10*pow(m,350.)); c+=uNight*g*mix(.22,1.,min(uCloud,1.));
   }
   return dot(c,vec3(1.))<1e4?max(c,0.):vec3(0.);
 }`;

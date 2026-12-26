@@ -19,7 +19,7 @@ export const VIEWS = {
 export const START = 'garden', ORBIT = { yaw: 62, pitch: -27, dist: 62, target: [-3, 2, -9], min: 7, max: 260 };
 export const WATER_Y = -29 * FT;
 /** the live shadow map covers the house and garden finely (near) and everything else coarsely (far). metres: [x0,x1,y0,y1,z0,z1] */
-export const SHADOW = { near: [-31, 12.5, -2, 11, -34, 10], far: [-105, 76, -10, 14, -92, 88] };
+export const SHADOW = { near: [-31, 12.5, -2, 11, -34, 10], far: [-105, 76, -10, 14, -92, 88], dock: [35, 84, -9.5, 2.5, -13, 9] };
 /**
  * sun: compass azimuth and height in degrees. sky / bounce / lamp: strength and colour of the three baked light layers. env: strength of reflections of the sky. exp: exposure outdoors.
  */
@@ -27,7 +27,7 @@ export const TIMES = {
   sunrise: { label: 'Sunrise', sky: [0, 1, 0], rise: 1, sun: [72, 7], sunCol: [1, .66, .34], sunI: 4.0, skyL: [.88, .85, .96], bounceL: [.42, .27, .15], lamp: .55, lampGain: 1.6, glow: .5, exp: 1.12, haze: [.60, .53, .52], fog: 1.5e-4, amb: [.24, .24, .28], water: [.42, .47, .54], veg: [.36, .36, .38], vegK: [.9, .6, -1.2, .8] },
   day: { label: 'Day', sky: [1, 0, 0], rise: 0, sun: [109, 53], sunCol: [1, .94, .84], sunI: 4.2, skyL: [1.69, 1.67, 1.64], bounceL: [1.8, 1.72, 1.58], lamp: 0, glow: .12, exp: 1.10, haze: [.40, .50, .66], fog: 1.05e-4, amb: [.36, .42, .52], water: [1, 1, 1], veg: [.36, .370, .318], vegK: [.66, .3, -1.2, 1] },
   sunset: { label: 'Sunset', sky: [0, 1, 0], rise: .55, sun: [284, 5.5], sunCol: [1, .54, .27], sunI: 1.8, skyL: [1.16, 1.02, 1.14], bounceL: [.46, .28, .17], lamp: .75, lampGain: 1.8, glow: .7, exp: 2.0, haze: [.58, .48, .47], fog: 1.6e-4, amb: [.24, .21, .27], water: [.46, .46, .52], veg: [.34, .33, .36], vegK: [1.1, .6, -1.2, .8] },
-  night: { label: 'Night', sky: [0, 0, 1], rise: 0, sun: [150, 38], sunCol: [.80, .86, 1], sunI: .05, skyL: [.128, .108, .086], bounceL: [.038, .038, .040], lamp: 1, lampGain: 7, glow: 1, exp: 2.3, haze: [.032, .035, .041], fog: 2.0e-4, amb: [.021, .022, .026], water: [.07, .08, .11], veg: [.52, .50, .43], vegK: [1, 0, -1.2, 1] },
+  night: { label: 'Night', sky: [0, 0, 1], rise: 0, sun: [150, 38], sunCol: [.80, .86, 1], sunI: .05, skyL: [.060, .052, .046], bounceL: [.030, .030, .034], lamp: 1, lampGain: 7, glow: 1, exp: 2.3, haze: [.032, .035, .041], fog: 2.0e-4, amb: [.021, .022, .026], water: [.05, .06, .085], veg: [.24, .23, .21], vegK: [1, 0, -1.2, 1] },
 };
 export const LOOKS = { natural: { film: .85, contrast: 1.0, exp: 1, sat: 1.04 }, classic: { film: 0, contrast: 1, exp: 1.12, sat: 1.05 } };
 export const QUALITY = {
