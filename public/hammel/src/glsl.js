@@ -78,8 +78,8 @@ export const GLASS_VS = `varying vec3 vP,vN; varying vec2 vU; void main(){ vec4 
 export const GLASS_FS = (diss) => SKY + `
 varying vec3 vP,vN; varying vec2 vU; uniform samplerCube tDeckB,tDeckA,tOut; uniform vec3 uSunCol,uDeckPos,uHaze; uniform float uState,uTintG,uFog,uShow,uMirK; uniform sampler2D tMir; uniform mat4 uMirM; uniform vec4 uMirP; ${diss ? 'float ign(vec2 p){ return fract(52.9829189*fract(dot(p,vec2(.06711056,.00583715)))); }' : ''}
 void main(){ ${diss ? 'if(ign(gl_FragCoord.xy)>uShow) discard;' : ''}
-  vec3 V=normalize(cameraPosition-vP), N=normalize(vN); if(dot(N,V)<0.) N=-N; vec3 Nf=N; float id=h31(floor(vP*vec3(1.1,.9,1.1)+N*3.)+.5);
-  vec2 q=abs(N.x)>.7?vP.zy:abs(N.y)>.7?vP.xz:vP.xy; vec3 w=vec3(vn(q*1.7+id*9.)-.5,vn(q*1.3+id*5.+4.)-.5,vn(q*1.5+7.)-.5); N=normalize(N+w*.012+(vec3(id,fract(id*7.3),fract(id*3.7))-.5)*.010);
+  vec3 V=normalize(cameraPosition-vP), N=normalize(vN); if(dot(N,V)<0.) N=-N; vec3 Nf=N; float id=dot(floor(N*8.+.5),vec3(.37,.11,.53));      // one value per wall direction; the tilt below changes smoothly, a grid in space broke reflections inside a pane
+  vec2 q=abs(N.x)>.7?vP.zy:abs(N.y)>.7?vP.xz:vP.xy; vec3 w=vec3(vn(q*1.7+id*9.)-.5,vn(q*1.3+id*5.+4.)-.5,vn(q*1.5+7.)-.5); N=normalize(N+w*.012+(vec3(vn(q*.45+id*7.+2.),vn(q*.40+id*5.+13.),vn(q*.43+id*3.+29.))-.5)*.014);
   float F=.045+.955*pow(1.-clamp(dot(N,V),0.,1.),5.); F=min(F*1.7+.085,.9);      // two panes, coated
   vec3 R=reflect(-V,N);
   float dk=smoothstep(13.,8.,length((vP-uDeckPos)*vec3(1.,.9,.8))); vec3 rd=vec3(0.),ro; vec3 bx=vP+R*7.-uDeckPos; vec3 Rd=normalize(mix(R,bx,.55)); vec3 f=vec3(-1.,1.,1.);

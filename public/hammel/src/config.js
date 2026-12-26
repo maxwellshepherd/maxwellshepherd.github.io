@@ -5,7 +5,7 @@ export const at = (x, y, z, az = 0, pitch = -4) => ({ position: [x * FT, z * FT,
 export const VIEWS = {
   garden: { label: 'Garden', group: 'Outside', ...at(17, 52, -1.1, 222, 6) },
   lounge: { label: 'Deck: lounge', group: 'Deck', ...at(-12.5, 25.5, 8.95, 150, -9) },
-  dining: { label: 'Deck: dining side', group: 'Deck', ...at(-3, 6, 8.95, 318, -7) },
+  dining: { label: 'Deck: dining side', group: 'Deck', ...at(-2.6, 13.6, 8.95, 318, -7) },
   skylights: { label: 'Below the skylights', group: 'Deck', state: 'after', ...at(-12.5, 21.5, 8.95, 9, 24) },
   upper: { label: 'Upper deck', group: 'Deck', ...at(-22.4, 24.5, 19.45, 62, -14) },
   patio: { label: 'Patio', group: 'Garden', ...at(1.6, 44.5, 0, 312, -3) },
@@ -16,7 +16,7 @@ export const VIEWS = {
   entrance: { label: 'Motor court', group: 'Street side', ...at(-86, 74, 8.2, 158, 2) },
   frontdoor: { label: 'Front door', group: 'Street side', ...at(-70, 52, 7.1, 110, 4) },
 };
-export const START = 'garden', ORBIT = { yaw: 62, pitch: -27, dist: 62, target: [-3, 2, -9], min: 7, max: 260 };
+export const START = 'garden', ORBIT = { yaw: 62, pitch: -27, dist: 48, target: [-11 * FT, 11 * FT, -17 * FT], min: 7, max: 260 }      /* the middle of the deck */;
 export const WATER_Y = -29 * FT;
 /** the live shadow map covers the house and garden finely (near) and everything else coarsely (far). metres: [x0,x1,y0,y1,z0,z1] */
 export const SHADOW = { near: [-31, 12.5, -2, 11, -34, 10], far: [-105, 76, -10, 14, -92, 88], dock: [35, 84, -9.5, 2.5, -13, 9] };
@@ -31,17 +31,20 @@ export const TIMES = {
 };
 export const LOOKS = { natural: { film: .85, contrast: 1.0, exp: 1, sat: 1.04 }, classic: { film: 0, contrast: 1, exp: 1.12, sat: 1.05 } };
 export const QUALITY = {
-  low: { shadow: 2048, farShadow: 1024, ratio: 1.5, msaa: 4, bloom: false, probe: 128, aniso: 4, full: false, lod: .55 },
+  low: { shadow: 2048, farShadow: 1024, ratio: 1.5, msaa: 4, bloom: false, probe: 256, aniso: 4, full: false, lod: .55 },
   medium: { shadow: 4096, farShadow: 2048, ratio: 1.25, msaa: 4, bloom: true, ao: .5, probe: 256, aniso: 8, full: false, lod: .8 },
   high: { shadow: 8192, farShadow: 4096, ratio: 2, min: 1, msaa: 4, bloom: true, ao: .5, probe: 1024, mirror: .46, aniso: 16, full: true, lod: .70 },
 };
 /** guided tour. path: [second, camera x, y, z, looked-at x, y, z] in feet on the drawing axes (x east, y north, z up from the patio); states: [second, state] */
 export const TOUR = {
-  length: 124,
-  states: [[0, 'before'], [9, 'after'], [30, 'before'], [38, 'after'], [66, 'before'], [73, 'after'], [96, 'before'], [106, 'after'], [119, 'before']],
+  length: 91,
+  states: [[0, 'before'], [5, 'after'], [23.5, 'before'], [31, 'after'], [52, 'before'], [58, 'after'], [76, 'before'], [82, 'after'], [88.8, 'before']],
   path: [
-    [0, 19, 53, 4.2, -9, 15, 11], [7, 19, 44, 4, -8, 15, 11], [14, 18.5, 34, 4, -4, 14, 11], [19, 16.5, 29.5, 4.4, -3, 13, 11], [23, 8.4, 25.6, 6.9, 2, 13, 9.5], [26.5, 7.6, 20.5, 10.3, -4, 13, 11], [29.5, 6.2, 15.3, 12.2, -14, 16, 12.5], [34, -.4, 15.4, 14.1, -20, 20, 13.5], [40, -5, 10, 14.1, -19, 26, 13.6],
-    [47, -4.2, 5.2, 14.1, -14, 24, 14.5], [54, -4.4, 12, 14.1, -21, 24, 14], [60, -12.6, 18.6, 14.1, -3, 34, 13.6], [66, -12.2, 24.6, 14.1, 6, 16, 13], [71, -10, 16.6, 14.1, 20, 24, 10], [76, -3, 15.1, 14.1, 40, 28, 4], [81, 3.2, 14.9, 13.4, 60, 22, 2], [85, 7.6, 17.6, 11.4, 30, 42, 1.5], [88.5, 7.7, 23, 8.8, 14, 52, 1],
-    [92, 10, 30.5, 5.2, -6, 62, 2], [97, 10.4, 42, 4.2, -14, 40, 7], [101, 16, 52, 5, -14, 26, 9], [105.5, 25, 48, 12, -12, 20, 10], [111, 33, 34, 19, -11, 16, 9], [116, 33, 47, 14, -11, 18, 9], [120, 26, 53, 7.5, -10, 17, 10]
+    [0, 27.2, 48.5, 13, -9, 16, 11], [2.9, 37.3, 27.7, 14, -9, 16, 11], [5.7, 40.2, 6.1, 20, -9, 16, 11], [8.6, 37.5, -18.3, 34, -10, 16, 11], [11.4, 21, -38.7, 51, -11, 16, 11], [14.2, -10, -43, 62, -11, 17, 11],
+    [16.4, -38.1, -29.9, 65, -12, 17, 11], [18.6, -55.3, -6.1, 66, -13, 17, 11], [20.8, -59.2, 23.7, 65, -13, 17, 11], [23, -49.4, 50.5, 56, -12, 17, 11], [25.2, -27, 67.3, 40, -11, 17, 11], [28.1, -0.8, 67.2, 26, -9, 17, 11],
+    [30.9, 17, 52.2, 16.5, -8, 16.5, 12], [33.8, 24, 25, 14.8, -9, 16, 13], [36.4, 11, 17.4, 14.4, -15, 16, 13.8], [38.8, 1, 15.2, 14.1, -20, 17.5, 14.2], [41.4, -6, 13.2, 14, -19, 23, 15], [44.2, -10, 10.6, 14, -12, 27, 15.2],
+    [47, -12, 13, 14, -1, 28, 14], [49.8, -12.6, 17.5, 14, 6, 21, 11.8], [52.6, -13.2, 21, 14, 2, 8, 12], [55.4, -12.6, 22.6, 14, -10, 4, 13], [58.2, -9.6, 19.5, 14, -21, 10, 13.6], [61, -4.8, 15.8, 14, -21, 15, 13.6],
+    [63.6, 3.4, 15, 14, -19, 16.5, 13.4], [66, 13.5, 18, 15.2, -14, 17, 12.6], [68.6, 23, 26, 21, -10, 17, 12], [71.4, 24, 39, 31, -10, 17, 12], [74.2, 14, 50, 40, -10, 17, 12], [77, 0, 52, 45, -10, 17, 12],
+    [79.8, -6, 44, 47, -10, 16, 13], [82.6, 4, 38, 43, -9, 16, 13], [85.4, 16, 40, 33, -9, 16, 12], [88.2, 25, 45, 21, -9, 16, 11]
   ]
 };

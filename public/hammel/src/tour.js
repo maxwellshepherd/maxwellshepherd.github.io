@@ -1,8 +1,8 @@
 /**
- * Guided tour: the camera glides on rails around the property and starts over at the end; the deck roof comes and goes on the way.
+ * Guided tour: the camera flies once round the deck, in below the roof and over it, and starts over at the end; the deck roof comes and goes on the way. The path is made by site/tourplan.py.
  *   const tour = attachTour(house, controls, { onChange: active => {} });
  *   await tour.start();  tour.stop();  tour.toggle();  tour.active;  tour.time = 57;  tour.length
- * It ends by itself when the visitor presses a walking key or Esc, clicks or touches the picture, or picks a place or another mode; the visitor then stands at that spot.
+ * It ends by itself when the visitor presses a walking key or Esc, clicks or touches the picture, or picks another mode; the visitor then flies on from that spot (or stands there, if walking was chosen before).
  */
 import { TOUR, FT } from './config.js';
 const KEYS = /^(Key[WASDQFE]|Arrow(Up|Down|Left|Right)|Space|Escape|Shift(Left|Right)|Control(Left|Right))$/;
@@ -16,12 +16,12 @@ export function attachTour(house, controls, { onChange = () => {} } = {}) {
   const T = {
     active: false, time: 0, length: L, sample, stateAt,
     async start(time = 0) { if (T.active) return; controls.unlock(); controls.enabled = false; busy = true; T.time = last = time; T.active = house.onRails = true; house.setMode('fly'); house.fov = 64; house._roll = 0; house._slide = null; put(); house.setState(stateAt(time)); busy = false; onChange(true); navigator.wakeLock?.request('screen').then(l => { if (T.active) awake = l; else l.release(); }).catch(() => {}); },
-    stop() { if (!T.active) return; const p = house.player, z = p.pos.y; end(); const g = house._ground(p.pos.x, z + .3, p.pos.z); if (z - g < 3.2) { house.setMode('walk'); p.pos.y = g; p.eyeY = z; house._unstick(); } },
+    stop() { if (!T.active) return; const p = house.player, z = p.pos.y; end(); if (house.roam === 'fly') return; const g = house._ground(p.pos.x, z + .3, p.pos.z); if (z - g < 3.2) { house.setMode('walk'); p.pos.y = g; p.eyeY = z; house._unstick(); } },
     toggle() { return T.active ? T.stop() : T.start(); }, dispose() { T.stop(); ac.abort(); off(); }
   };
   function end() { T.active = house.onRails = false; house.fov = 68; controls.enabled = true; awake?.release().catch(() => {}); awake = null; onChange(false); }
   const off = house.onUpdate(dt => { if (!T.active) return; T.time = (T.time + dt) % L; put(); const s = stateAt(T.time); if (s !== stateAt(last)) house.setState(s); last = T.time; });
-  on(house, 'teleport', () => { if (T.active && !busy) { end(); house.setMode('walk'); } }); on(house, 'modechange', () => { if (T.active && !busy && house.mode !== 'fly') end(); });
+  on(house, 'teleport', () => { if (T.active && !busy) end(); }); on(house, 'modechange', () => { if (T.active && !busy && house.mode !== 'fly') end(); });
   on(window, 'keydown', e => { if (T.active && KEYS.test(e.code) && !/INPUT|SELECT|TEXTAREA/.test(e.target.tagName) && !(e.target.tagName === 'BUTTON' && e.code === 'Space')) { T.stop(); if (e.code === 'KeyF') e.stopImmediatePropagation(); } }, { capture: true });      // the same key press already walks
   on(window, 'pointerdown', e => { if (T.active && e.target === canvas) { e.preventDefault(); e.stopImmediatePropagation(); T.stop(); } }, { capture: true });      // this touch only ends the tour
   on(document, 'visibilitychange', () => { if (T.active && !document.hidden) navigator.wakeLock?.request('screen').then(l => { if (T.active) awake = l; else l.release(); }).catch(() => {}); });

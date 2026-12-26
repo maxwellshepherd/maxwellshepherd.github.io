@@ -27,7 +27,7 @@ export function attachControls(house, { pointerLock = !matchMedia('(pointer:coar
   on(canvas, 'pointermove', e => {
     const p = P.get(e.pointerId); if (!p || C.locked) return; const dx = e.clientX - p[0], dy = e.clientY - p[1]; moved += Math.abs(dx) + Math.abs(dy); p[0] = e.clientX; p[1] = e.clientY;
     if (house.mode === 'orbit' && P.size === 2) { const [a, b] = [...P.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]); if (pinch) house.zoom(pinch / d); pinch = d; return; }
-    if (house.mode === 'orbit') { if (p[2] === 2 || e.shiftKey) house.pan(dx, dy); else house.look(dx * .005, dy * .005); } else house.look(-dx * .0032, -dy * .0032);
+    if (house.mode === 'orbit') { if (p[2] === 2 || e.shiftKey) house.pan(dx, dy); else house.look(dx * .0065, dy * .005); } else house.look(-dx * .0032, -dy * .0032);
   });
   on(canvas, 'pointerup', e => { const p = P.get(e.pointerId); P.delete(e.pointerId); pinch = 0; if (!p || moved > 6 || house.mode === 'orbit') return; const r = canvas.getBoundingClientRect(); if (!C.use((e.clientX - r.x) / r.width * 2 - 1, 1 - (e.clientY - r.y) / r.height * 2)) C.lock(); });
   on(canvas, 'pointercancel', e => { P.delete(e.pointerId); pinch = 0; }); on(canvas, 'contextmenu', e => e.preventDefault());
