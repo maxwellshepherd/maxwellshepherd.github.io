@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="robots" content="noindex,nofollow"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Using the model from your own page</title>
+<style>body{margin:0;font:16px/1.4 system-ui,sans-serif;background:#1c2a33;color:#fff}canvas{width:100vw;height:70vh;display:block}main{padding:16px;display:flex;gap:10px;flex-wrap:wrap;align-items:center}button{font:inherit;padding:.55rem 1rem;border:0;border-radius:6px;background:#faf8f3;color:#17232b;cursor:pointer}output{margin-left:auto}</style>
+<script type="importmap">{"imports":{"three":"../vendor/three/three.module.js","three/addons/":"../vendor/addons/","three-mesh-bvh":"../vendor/three-mesh-bvh.js"}}</script>
+</head>
+<body>
+<canvas id="c"></canvas>
+<main><button id="switch">Before / After</button><button id="walk">Walk over the deck</button><button id="ball">Put a red ball on the deck</button><button id="time">Next time of day</button><output id="o">Loading</output></main>
+<script type="module">
+import { DeckHouse, THREE, TIMES } from '../src/site.js';
+const $ = q => document.querySelector(q), say = t => { $('#o').textContent = t; };
+const house = await DeckHouse.create({ canvas: $('#c'), assets: '../assets/', quality: 'medium', state: 'before', onProgress: (p, l) => say(l + ' ' + Math.round(p * 100) + ' %') });
+window.house = house; house.start(); addEventListener('resize', () => house.resize()); house.teleport('lounge'); say('State: ' + house.getState());
+// 1. the switch, and an event when it changes
+$('#switch').onclick = () => house.setState(house.getState() === 'before' ? 'after' : 'before');
+house.addEventListener('statechange', e => say('State: ' + e.state));
+// 2. move the visitor: walking speed and collisions as in the app
+$('#walk').onclick = () => { house.teleport('lounge'); house.input.z = -1; setTimeout(() => { house.input.z = 0; }, 1200); };
+// 3. add objects of your own (metres: x east, y up, z south) and move them every frame; addObject gives them the light of the place
+let b; $('#ball').onclick = () => { if (b) return; b = new THREE.Mesh(new THREE.SphereGeometry(.2, 32, 16), new THREE.MeshStandardMaterial({ color: 0xc22222, roughness: .4 })); b.position.set(-3.5, 3, -5); house.addObject(b); house.onUpdate((dt, t) => { b.position.y = 2.95 + Math.abs(Math.sin(t * 3)) * .6; }); };
+// 4. time of day
+let i = 1; $('#time').onclick = () => house.setTime(Object.keys(TIMES)[++i % 4]);
+// 5. find things: house.find({ name: /fan/ }) gives name, state, source, box
+console.log(house.find({ state: 'after' }).length, 'objects belong to the After state only');
+</script>
+</body>
+</html>

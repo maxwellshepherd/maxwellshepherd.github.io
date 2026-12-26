@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Deck roof: before and after</title>
+<meta name="description" content="Walk around a house by the water and switch between today and the planned deck roof.">
+<meta name="robots" content="noindex,nofollow">
+<meta name="theme-color" content="#23465c">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Deck roof">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="assets/icon180.png">
+<link rel="icon" href="assets/icon192.png">
+<link rel="preload" as="image" href="assets/poster.jpg">
+<link rel="stylesheet" href="src/style.css">
+<script type="importmap">{"imports":{"three":"./vendor/three/three.module.js","three/addons/":"./vendor/addons/","three-mesh-bvh":"./vendor/three-mesh-bvh.js"}}</script>
+</head>
+<body>
+<canvas id="view" tabindex="0" aria-label="3D view of the house and garden"></canvas>
+<div id="cross" hidden></div>
+<div id="hint" role="status" hidden></div>
+<div id="state" class="seg" hidden role="group" aria-label="Deck roof"><button data-state="before">Before</button><button data-state="after">After</button></div>
+<nav id="bar" hidden aria-label="View controls">
+  <div class="seg" id="modes"><button data-mode="walk">Walk</button><button data-mode="fly">Fly</button><button data-mode="orbit">Bird's-eye</button></div>
+  <div class="seg" id="times"><button data-time="sunrise">Sunrise</button><button data-time="day">Day</button><button data-time="sunset">Sunset</button><button data-time="night">Night</button></div>
+  <button id="tourBtn" aria-pressed="false">Tour</button>
+  <button id="placesBtn" aria-expanded="false" aria-controls="rooms">Places</button>
+  <button id="fullBtn" aria-pressed="false" hidden>Full screen</button>
+  <button id="helpBtn" aria-expanded="false" aria-controls="help">Controls</button>
+  <button id="fsBtn" aria-label="Full screen" aria-pressed="false" hidden><svg viewBox="0 0 20 20" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path class="grow" d="M2 7V2h5M13 2h5v5M18 13v5h-5M7 18H2v-5"/><path class="shrink" d="M7 2v5H2M18 7h-5V2M13 18v-5h5M2 13h5v5"/></svg></button>
+  <button id="menuBtn" aria-expanded="false">Menu</button>
+</nav>
+<aside id="rooms" hidden aria-label="Go to a place"><div id="list"></div></aside>
+<aside id="help" hidden>
+  <dl class="for-touch">
+    <dt>Left thumb</dt><dd>Touch and drag to walk. Push further out to run</dd>
+    <dt>Right thumb</dt><dd>Drag to look around</dd>
+    <dt>Before / After</dt><dd>Shows the house without and with the planned deck roof</dd>
+    <dt>Down button</dt><dd>Crouch, tap again to stand</dd>
+    <dt>Tap</dt><dd>Fans, lamps, fire, umbrellas, screens</dd>
+    <dt>Full screen</dt><dd>The corner arrows at the top. On an iPhone: Share, Add to Home Screen, and open it from there</dd>
+    <dt>Bird's-eye</dt><dd>Drag to turn, pinch to zoom</dd>
+  </dl>
+  <dl class="for-keys">
+    <dt>B</dt><dd>Switch between Before and After</dd>
+    <dt>Click the view</dt><dd>Look around with the mouse (T or Esc releases it)</dd>
+    <dt>W A S D / arrows</dt><dd>Move. Ctrl sprints: tap it while walking and keep going (double-tapping W works too)</dd>
+    <dt>E or click</dt><dd>Fans, lamps, fire, umbrellas, screens</dd>
+    <dt>Shift</dt><dd>Crouch</dd>
+    <dt>Space</dt><dd>Jump</dd>
+    <dt>F</dt><dd>Fly: Space goes up, Shift goes down, Ctrl for speed</dd>
+    <dt>L</dt><dd>Lamps on or off</dd>
+    <dt>Bird's-eye</dt><dd>Drag to turn, right-drag to pan, wheel to zoom</dd>
+  </dl>
+  <label>Brightness <input type="range" id="bright" min="-1" max="1" step=".05" value="-.5"></label>
+  <label><input type="checkbox" id="sound" checked> Sound</label>
+  <label>Volume <input type="range" id="volume" min="0" max="1" step=".02" value=".5"></label>
+  <label>Look <select id="look"><option value="natural">Natural (fuller shadows)</option><option value="classic">Classic (brighter)</option></select></label>
+  <label>Quality <select id="quality"><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select></label>
+  <p class="note" id="qnow"></p>
+  <p class="note">The After view is a visualisation made from the permit drawings. It is not a construction document.</p>
+</aside>
+<div id="touch" hidden></div>
+<div id="tip" hidden>Click to look around, W A S D to walk, B for Before / After</div>
+<section id="intro">
+  <img class="shot" src="assets/poster.jpg" alt="">
+  <img class="shot inside" src="assets/poster_in.jpg" alt="" onload="this.classList.add('on')">
+  <div>
+    <h1>The deck, before and after</h1>
+    <p>Walk around the house and switch the new roof on and off</p>
+    <div id="prog"><i></i></div>
+    <p id="msg" role="status"></p>
+  </div>
+</section>
+<script type="module" src="src/ui.js"></script>
+</body>
+</html>
